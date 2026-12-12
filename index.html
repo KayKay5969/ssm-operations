@@ -72,8 +72,7 @@ body.viewer .fx{display:none}
     <button data-v="OSP-VT">OSP-VT</button>
     <button data-v="3d">3D network</button>
   </nav>
-  <button id="bShare" class="shbtn" title="Copy a view only link">Viewer link</button>
-  <div class="clock"><b id="clk">--:--:--</b><span id="cdate"></span> · <span id="runst">live feed</span></div>
+    <div class="clock"><b id="clk">--:--:--</b><span id="cdate"></span> · <span id="runst">live feed</span></div>
 </header>
 
 <style>
@@ -1504,7 +1503,7 @@ $('#s3').addEventListener('change',e=>{if(g3)g3.spacing(+e.target.value)});
 // ---------- viewer mode and remote session bar
 function applyViewer(){
   document.body.classList.toggle('viewer',viewer);
-  $('#rbar').hidden=!viewer;$('#bShare').hidden=viewer;
+  $('#rbar').hidden=!viewer;
   if(viewer){unlocked=false;excOn=true;live=true;$('#rsid').textContent=SID;$('#rstart').textContent=hhmm(new Date()).slice(0,5);document.title='Smart Safety Network Monitor · remote viewer';
     document.querySelectorAll('#gbody textarea').forEach(t=>t.readOnly=true)}
 }
@@ -1515,7 +1514,6 @@ M.share=()=>`<p>Anyone you share the dashboard with can open this link in a web 
   <h4>Before you send it</h4><ol class="shs"><li>This page is a single self contained file. Once it is on a public web host, anyone can open it in a browser with no sign in.</li><li>Send the link above. It ends in <b>#viewer</b>, which switches the dashboard into the read only remote view.</li><li>Viewers land on the Summary tab and can move between the site maps and the 3D network; each tab keeps them in viewer mode.</li></ol>
   <p class="note">View only here means the controls are hidden. It is a presentation mode, not a security control: someone who removes #viewer from the address sees the full controls, though any changes they make stay in their own browser and never reach yours.</p>`;
 MT.share=['Viewer link','Share the dashboard as a read only remote session'];
-$('#bShare').addEventListener('click',()=>openM('share'));
 document.body.addEventListener('click',e=>{if(e.target.id!=='shcopy')return;const done=t=>{$('#shmsg').textContent=t};try{navigator.clipboard.writeText(VIEW_URL).then(()=>done('Link copied.'),()=>done('Copy was blocked here; select the link above and copy it manually.'))}catch(err){done('Copy was blocked here; select the link above and copy it manually.')}});
 
 // ---------- live loop, one second per tick
