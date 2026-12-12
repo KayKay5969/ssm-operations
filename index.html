@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Smart Safety Network Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an operations console, calm and exact, built to be read at 3am in a control room.
+   IDEA: a network performance monitor where every safety device is a polled node on a live facility map.
+   PICTURE: the facility plan itself, zones drawn to scale, fixed nodes wired to gateways, people moving as wireless clients.
+   COLOUR and TYPE: slate header, cool grey ground, white widgets, strict up/warning/alert/critical/down status colours; Open Sans.
+   LAYOUT: node tree left, map centre, risk and alerts right, details and evidence tables beneath. */
+:root{color-scheme:light dark;--bg:light-dark(#eceff2,#11161b);--panel:light-dark(#fff,#1a2128);--panel2:light-dark(#f6f7f9,#212a33);--ink:light-dark(#1d2630,#e3e8ed);--mute:light-dark(#5d6b78,#93a1ae);--line:light-dark(#d5dbe1,#2e3944);--head:#24323f;--acc:light-dark(#0a6fa8,#4fb0e6);--ok:#2e9a44;--warn:#e7a800;--alert:#e0531f;--crit:#c8102e;--down:#8a939c;--zone:light-dark(#f3f6f8,#18212a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Open Sans",system-ui,sans-serif;overflow-x:clip}
+button,select,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.w{background:var(--panel);border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column}
+.w>h2{margin:0;font-size:13px;font-weight:700;padding:8px 12px;border-bottom:1px solid var(--line);background:var(--panel2);display:flex;gap:8px;align-items:center;justify-content:space-between}
+.w>h2 small{font-weight:400;color:var(--mute)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
+.note{font-size:12px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--head);color:#e8eef3;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:8px max(2vw,12px)}
+.brand{display:flex;align-items:center;gap:10px}
+.brand b{font-size:16px;letter-spacing:.2px}
+.brand span{font-size:12px;color:#a9b8c5;display:block}
+.nav{display:flex;flex-wrap:wrap;gap:2px;flex:1}
+.nav button{background:none;border:0;color:#c9d5df;padding:10px 14px;border-bottom:3px solid transparent;min-height:44px;font-weight:600}
+.nav button[aria-current=true]{color:#fff;border-bottom-color:#4fb0e6;background:rgba(255,255,255,.06)}
+.clock{font-variant-numeric:tabular-nums;font-size:12px;color:#c9d5df;text-align:right;white-space:nowrap}
+.clock b{color:#fff;font-size:14px;display:block}
+.shbtn{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);color:#fff;border-radius:3px;padding:8px 12px;min-height:40px;font-weight:600}
+.shbtn:hover{background:rgba(255,255,255,.18)}
+.shbtn[hidden]{display:none}
+.rbar{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;padding:6px max(2vw,12px);background:#17222c;color:#b9c7d3;font-size:12px;border-top:1px solid #31424f}
+.rbar[hidden]{display:none}
+.rbar b{color:#fff;font-weight:600;font-variant-numeric:tabular-nums}
+.rbar span{display:inline-flex;align-items:center;gap:5px}
+.rlive{color:#7fd99a;font-weight:700}.rlive i{width:8px;height:8px;border-radius:50%;background:#2e9a44;box-shadow:0 0 0 0 rgba(46,154,68,.7);animation:rp 2s infinite}
+@keyframes rp{70%{box-shadow:0 0 0 7px rgba(46,154,68,0)}100%{box-shadow:0 0 0 0 rgba(46,154,68,0)}}
+.rro{margin-left:auto;background:#e7a800;color:#1d2630;font-weight:700;border-radius:3px;padding:2px 8px}
+body.viewer #bUnl,body.viewer #bReset,body.viewer #bExc,body.viewer #bRun,body.viewer .foot details,
+body.viewer [data-ack],body.viewer [data-evac],body.viewer [data-swap],body.viewer [data-ackall],body.viewer [data-gack],body.viewer [data-gfix]{display:none!important}
+body.viewer .gs{pointer-events:none}body.viewer .gs input{opacity:.5}
+body.viewer .node.person{cursor:pointer}
+body.viewer .fx{display:none}
+.shl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 4px}
+.shl code{flex:1;min-width:220px;padding:10px 12px;border:1px solid var(--line);border-radius:3px;background:var(--panel2);font-size:13px;overflow-wrap:anywhere;user-select:all}
+.shl button{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:3px;padding:9px 14px;min-height:42px;font-weight:600}
+.shs{padding-left:20px;font-size:13.5px}.shs li{margin:4px 0}
+@media(max-width:640px){.nav{order:3;flex-basis:100%}.nav button{padding:8px 10px;flex:1}.brand span{display:none}}
+</style>
+<header class="top">
+  <div class="brand">
+    <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M15 2 27 7v8c0 7-5 11-12 13C8 26 3 22 3 15V7z" fill="#2e9a44"/><path d="M8 16h4l2-5 3 9 2-4h3" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+    <div><b>Smart Safety Network Monitor</b><span>AI and IoT safety system · upstream service operations</span></div>
+  </div>
+  <nav class="nav" id="nav" aria-label="Views">
+    <button data-v="summary">Summary</button>
+    <button data-v="FPSO-SV">FPSO-SV</button>
+    <button data-v="OMB-AK">OMB-AK</button>
+    <button data-v="OSP-VT">OSP-VT</button>
+    <button data-v="3d">3D network</button>
+  </nav>
+  <button id="bShare" class="shbtn" title="Copy a view only link">Viewer link</button>
+  <div class="clock"><b id="clk">--:--:--</b><span id="cdate"></span> · <span id="runst">live feed</span></div>
+</header>
+
+<style>
+.kpis{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;padding:12px max(2vw,12px) 0}
+.k{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px;text-align:left;font:inherit;color:inherit;cursor:pointer;display:block;width:100%;transition:border-color .15s,box-shadow .15s}
+.k:hover{border-color:var(--acc);box-shadow:0 2px 10px rgba(10,111,168,.15)}
+.k u{text-decoration:none;font-size:11.5px;color:var(--acc);font-weight:600;float:right}
+.k p{margin:0;font-size:12px;color:var(--mute)}
+.k b{font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums;display:block}
+.k i{font-style:normal;font-size:12px;color:var(--mute)}
+.stbar{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-top:6px;background:var(--line)}
+@media(max-width:1000px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:560px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.k b{font-size:22px}}
+</style>
+<div class="rbar" id="rbar" hidden>
+  <span class="rlive"><i></i>Connected</span>
+  <span><svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 10V7a5 5 0 0 1 10 0v3h1a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zm2 0h6V7a3 3 0 0 0-6 0z" fill="currentColor"/></svg> Remote session to SSM operations gateway · encrypted</span>
+  <span>Session <b id="rsid"></b></span>
+  <span>Latency <b id="rlat">46 ms</b></span>
+  <span>Started <b id="rstart"></b> · <b id="rdur">0 s</b></span>
+  <span class="rro">View only</span>
+</div>
+<section class="kpis" id="kpis" aria-label="Key figures">
+  <button class="k" data-m="sensors"><p>Sensors polled <u>Details</u></p><b id="k1">49</b><i id="k1s"></i></button>
+  <button class="k" data-m="status"><p>Node status <u>Details</u></p><b id="k2"></b><i id="k2s"></i></button>
+  <button class="k" data-m="alerts"><p>Open alerts <u>Details</u></p><b id="k3"></b><i id="k3s"></i></button>
+  <button class="k" data-m="risk"><p>Highest zone risk <u>Details</u></p><b id="k4"></b><i id="k4s"></i></button>
+  <button class="k" data-m="people"><p>People tracked <u>Details</u></p><b id="k5">20</b><i id="k5s"></i></button>
+  <button class="k" data-m="readings"><p>Readings received <u>Details</u></p><b id="k6"></b><i id="k6s"></i></button>
+</section>
+
+<style>
+.main{align-items:start;display:grid;grid-template-columns:250px minmax(0,1fr) 330px;gap:10px;padding:10px max(2vw,12px)}
+.tree{max-height:720px}
+.tree input{margin:8px;padding:8px 10px;border:1px solid var(--line);border-radius:3px;background:var(--panel2);font-size:16px}
+.tl{overflow:auto;flex:1;padding:0 4px 8px}
+.tl details{margin:0}
+.tl summary{cursor:pointer;padding:5px 6px;font-weight:600;font-size:13px;display:flex;gap:6px;align-items:center}
+.tl summary.z{font-weight:600;color:var(--mute);padding-left:16px;font-size:12px}
+.row{display:flex;gap:7px;align-items:center;padding:4px 6px 4px 28px;font-size:12.5px;border-radius:3px;cursor:pointer;width:100%;background:none;border:0;text-align:left;min-height:30px}
+.row:hover,.row.sel{background:var(--panel2)}
+.row.sel{box-shadow:inset 3px 0 var(--acc)}
+.row span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row em{font-style:normal;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+@media(max-width:1250px){.main{grid-template-columns:220px minmax(0,1fr)}.side{grid-column:1/-1;display:grid!important;grid-template-columns:1fr 1fr}}
+@media(max-width:820px){.main{grid-template-columns:minmax(0,1fr)}.tree{max-height:320px;order:2}.side{grid-template-columns:minmax(0,1fr)!important}}
+</style>
+<div class="main">
+<aside class="w tree" aria-label="All nodes">
+  <h2>All nodes <small id="ncount"></small></h2>
+  <input id="q" type="search" placeholder="Search tag, zone or role" aria-label="Search nodes">
+  <div class="tl" id="tree"></div>
+</aside>
+
+<style>
+.mapw{position:relative}
+.tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
+.tools label,.tools button,.tools select{display:inline-flex;align-items:center;gap:5px;font-size:12.5px;border:1px solid var(--line);border-radius:3px;padding:6px 9px;background:var(--panel2);min-height:36px}
+.tools button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.tools .sp{flex:1}
+.tools select{max-width:280px}
+.mapbox{position:relative;aspect-ratio:1000/600;background:var(--zone)}
+#map{position:absolute;inset:0;width:100%;height:100%;user-select:none}
+.zr{fill:var(--panel);stroke:var(--line);stroke-width:1.2}
+.zr.restr{stroke-dasharray:6 4;stroke:#c8102e;stroke-opacity:.55}
+.zt{font-size:11px;font-weight:700;fill:var(--mute)}
+.zs{font-size:10px;font-weight:700}
+.hull{fill:light-dark(#e2e8ee,#202a34);stroke:light-dark(#9fb0bf,#3c4a57);stroke-width:2}
+.deco{fill:none;stroke:light-dark(#c7d1da,#33414e);stroke-width:2}
+.lk{stroke-width:1.6;fill:none}
+.lk.w{stroke-dasharray:4 4}
+.lk.bk{stroke-width:3.2}
+.lt{font-size:10px;font-weight:700;paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+.node{cursor:pointer;touch-action:none}
+.node .bx{fill:var(--panel);stroke-width:2.2}
+.node .gl{font-size:8.5px;font-weight:700;text-anchor:middle;fill:var(--ink);pointer-events:none}
+.node .lb{font-size:9px;text-anchor:middle;fill:var(--mute);pointer-events:none;paint-order:stroke;stroke:var(--zone);stroke-width:2.5px}
+.node.locked{cursor:pointer}
+.unl .node{cursor:grab}
+.node.person{cursor:grab}
+.node .ring{fill:none;stroke:var(--acc);stroke-width:2.5;opacity:0}
+.node.sel .ring,.node.hl .ring{opacity:1;animation:pulse 1.6s ease-in-out infinite}
+.node.hl .ring{stroke:#e0531f}
+@keyframes pulse{50%{stroke-width:6;stroke-opacity:.35}}
+.nolab .lb,.nolab .lt{display:none}
+.m3{position:relative;aspect-ratio:16/9;min-height:360px;background:var(--zone);overflow:hidden;touch-action:none}
+.m3[hidden],.tools[hidden]{display:none}
+.m3 .c3{position:absolute;inset:0;width:100%!important;height:100%!important;display:block}
+#lab3{position:absolute;inset:0;pointer-events:none}
+.l3{position:absolute;left:0;top:0;font-size:11px;font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--panel) 82%,transparent);border:1px solid var(--line);border-radius:3px;padding:1px 6px;white-space:nowrap}
+.l3.big{font-size:12.5px;font-weight:700;border-color:var(--acc)}
+.l3.layer{background:none;border:0;color:var(--mute);font-weight:700;font-size:11.5px}
+.l3.lk{font-weight:400;color:var(--mute);font-size:10.5px}
+.h3{position:absolute;left:10px;bottom:6px;margin:0;font-size:11.5px;color:var(--mute);pointer-events:none}
+.m3msg{position:absolute;inset:0;margin:0;display:grid;place-items:center;font-size:14px;color:var(--mute);padding:20px;text-align:center}
+.m3msg[hidden]{display:none}
+.tools input[type=range]{width:110px;accent-color:var(--acc)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+#tip{position:fixed;z-index:9;pointer-events:none;background:#1d2833;color:#eef3f7;border-radius:4px;padding:8px 10px;font-size:12px;max-width:260px;box-shadow:0 6px 18px rgba(0,0,0,.25);display:none}
+#tip b{display:block;font-size:13px}
+#tip table{border-collapse:collapse;margin-top:4px}
+#tip td{padding:1px 8px 1px 0;vertical-align:top}
+#tip td:first-child{color:#9fb2c2}
+.scn{padding:8px 12px;font-size:12.5px;border-top:1px solid var(--line);background:light-dark(#fff8ec,#2a2316);display:none}
+</style>
+<section class="w mapw" aria-label="Facility map">
+  <h2><span id="mtitle">Summary · enterprise network</span><small id="msub"></small></h2>
+  <div class="tools">
+    <select id="scn" aria-label="Highlight a demonstration scenario">
+      <option value="">Scenarios S1 to S8</option>
+    </select>
+    <button id="bLab" class="on" aria-pressed="true">Labels</button>
+    <button id="bPpl" class="on" aria-pressed="true">Personnel</button>
+    <button id="bUnl" aria-pressed="false">Unlock layout</button>
+    <button id="bReset">Reset layout</button>
+    <button id="bExc" class="on" aria-pressed="true" title="Inject random hazard excursions into the feed">Excursions</button>
+    <span class="sp"></span>
+    <button id="bRun" class="on" aria-pressed="true">Live</button>
+  </div>
+  <div class="tools" id="t3" hidden>
+    <button data-f3="all">Whole network</button><button data-f3="FPSO-SV">FPSO-SV</button><button data-f3="OMB-AK">OMB-AK</button><button data-f3="OSP-VT">OSP-VT</button>
+    <label>Layer spacing <input type="range" id="s3" min="0.6" max="1.8" step="0.1" value="1"></label>
+    <span class="sp"></span>
+    <button id="b3r" class="on" aria-pressed="true">Auto rotate</button><button id="b3p" class="on" aria-pressed="true">Data packets</button><button id="b3x">Reset view</button>
+  </div>
+  <div class="m3" id="m3d" hidden><div id="lab3"></div><p class="h3">Drag to rotate · right drag or shift drag to pan · scroll or pinch to zoom · hover for details · click a node to select it or a zone to fly there</p><p class="m3msg" id="m3msg" hidden></p></div>
+  <div class="mapbox"><svg id="map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Facility network map"></svg></div>
+  <div class="scn" id="scnd"></div>
+  <div class="legend">
+    <span><i class="dot" style="background:var(--ok)"></i>Up / normal</span>
+    <span><i class="dot" style="background:var(--warn)"></i>Warning</span>
+    <span><i class="dot" style="background:var(--alert)"></i>Alert</span>
+    <span><i class="dot" style="background:var(--crit)"></i>Critical</span>
+    <span><i class="dot" style="background:var(--down)"></i>Down / stale</span>
+    <span>□ fixed device · ○ person (movable) · dashed red = restricted zone · dashed link = wireless</span>
+  </div>
+</section>
+
+<style>
+.side{display:flex;flex-direction:column;gap:10px}
+.rk{padding:6px 12px 10px}
+.rr{display:grid;grid-template-columns:minmax(0,1fr) 52px;gap:2px 8px;align-items:center;padding:4px 0;font-size:12.5px;cursor:pointer;border:0;background:none;text-align:left;width:100%}
+.rr .bar{grid-column:1/-1;height:7px;background:var(--panel2);border-radius:4px;overflow:hidden}
+.rr .bar i{display:block;height:100%;border-radius:4px}
+.rr b{text-align:right;font-variant-numeric:tabular-nums}
+.rr small{color:var(--mute)}
+.al{overflow:auto;max-height:460px}
+.a{padding:8px 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+.a header{display:flex;gap:6px;align-items:baseline}
+.a header b{flex:1}
+.sev{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:3px;color:#fff;white-space:nowrap}
+.a p{margin:3px 0;color:var(--mute)}
+.a .act{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}
+.a .act button{font-size:12px;border:1px solid var(--line);background:var(--panel2);border-radius:3px;padding:5px 9px;min-height:32px}
+.a.done{opacity:.55}
+.fx{font-size:12px;color:var(--mute);padding:0 12px 10px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{border:1px solid var(--line);background:var(--panel2);border-radius:3px;padding:5px 10px;min-height:32px;font-size:12.5px}
+.seg button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.feed{font:11.5px/1.55 ui-monospace,Menlo,Consolas,monospace;height:230px;overflow:auto;padding:6px 10px}
+.feed div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.feed div:hover{background:var(--panel2)}
+.feed .tm{color:var(--mute)}
+.feed .chg{font-weight:700}
+.feed .evt{color:var(--alert);font-weight:700}
+</style>
+<aside class="side">
+  <section class="w"><h2>Compound zone risk index <small>top 10, live</small></h2>
+    <div class="rk" id="risk"></div>
+    <div class="fx">R = 100 × H × (1 + 0.25n + 0.5v + b). Drag a person between zones to see the score move.</div>
+  </section>
+  <section class="w"><h2>Active alerts <small id="acount"></small></h2>
+    <div class="al" id="alerts"></div>
+  </section>
+  <section class="w"><h2>Telemetry stream <small id="frate"></small></h2>
+    <div class="seg" style="padding:8px 10px 0"><button data-fm="all" class="on">All messages</button><button data-fm="alarm">Changes and events</button></div>
+    <div class="feed" id="feed" aria-live="off"></div>
+  </section>
+</aside>
+</div>
+
+<style>
+.low{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px;padding:0 max(2vw,12px) 10px}
+.det{padding:10px 12px}
+.det dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px 14px;margin:0 0 8px}
+.det dt{font-size:11.5px;color:var(--mute)}
+.det dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+.fig{position:relative;height:210px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{font-size:11.5px;color:var(--mute);font-weight:600;background:var(--panel2)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.scroll{overflow-x:auto}
+@media(max-width:900px){.low{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:12px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<div class="low">
+  <section class="w"><h2>Node details <small id="dsub">select any node on the map or in the tree</small></h2>
+    <div class="det" id="det"><p class="note">Nothing selected yet. Try OS-TF-IR-01, the tank farm IR camera, or the tank gauger P14.</p></div>
+  </section>
+  <section class="w"><h2>Personnel and wearables <small>20 tracked</small></h2>
+    <div class="scroll" style="max-height:380px;overflow:auto"><table class="stack" id="ppl"></table></div>
+  </section>
+</div>
+
+<style>
+.gw{margin:0 max(2vw,12px) 10px}
+.gg{display:grid;grid-template-columns:300px minmax(0,1fr)}
+#glist{border-right:1px solid var(--line);max-height:760px;overflow:auto}
+.gi{display:flex;gap:8px;align-items:flex-start;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:9px 12px;font-size:12.5px;cursor:pointer;min-height:44px}
+.gi span:last-child{flex:1}
+.gi small{display:block;color:var(--mute);margin-top:2px}
+.gi:hover{background:var(--panel2)}.gi.on{background:var(--panel2);box-shadow:inset 3px 0 var(--acc)}.gi.done{opacity:.55}
+#gbody{padding:12px 16px 16px}
+.gh{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:flex-start}
+.gh p{margin:4px 0;font-size:12.5px;color:var(--mute)}
+.gact{display:flex;flex-wrap:wrap;gap:6px}
+.gact button{border:1px solid var(--line);background:var(--panel2);border-radius:3px;padding:7px 12px;min-height:38px;font-size:12.5px}
+.gact .pri{background:var(--ok);border-color:var(--ok);color:#fff;font-weight:700}
+.gprog{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;margin:10px 0 4px}.gprog i{display:block;height:100%;background:var(--ok)}
+.gev{background:light-dark(#f2f8fc,#16222c);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:4px;padding:6px 14px;margin:10px 0}
+.gev ul{margin:4px 0 6px;padding-left:18px;font-size:13px}.gev li{margin:3px 0}
+#gbody h4{margin:10px 0 6px;font-size:13px}
+.gcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 18px}
+.gcols ul{margin:0;padding-left:18px;font-size:13px}.gcols li{margin:3px 0}
+.gs{display:flex;gap:8px;align-items:flex-start;font-size:13px;padding:4px 0;cursor:pointer}
+.gpsc{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+.gs input{width:18px;height:18px;margin-top:1px;flex:none;accent-color:var(--ok)}
+.gs input:checked+span{color:var(--mute);text-decoration:line-through}
+.gcols2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px}
+#gnote{width:100%;min-height:100px;padding:8px;border:1px solid var(--line);border-radius:3px;background:var(--panel2);font:inherit;font-size:16px}
+.glog{list-style:none;margin:0;padding:0;font-size:12.5px;max-height:160px;overflow:auto}.glog li{padding:3px 0;border-bottom:1px solid var(--line)}.glog span{color:var(--mute);font-variant-numeric:tabular-nums;margin-right:6px}
+@media(max-width:820px){.gg{grid-template-columns:minmax(0,1fr)}#glist{border-right:0;border-bottom:1px solid var(--line);max-height:240px}.gcols2{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="w gw" id="guide"><h2>Alarm investigation and correction <small>response guide for every alert, with live evidence</small></h2>
+  <div class="gg"><div id="glist"></div><div id="gbody"></div></div>
+</section>
+
+<div class="low">
+  <section class="w"><h2>Standing alarms over seven days <small>Table 4.1 · 169 hourly readings each</small></h2>
+    <div class="scroll"><table id="t41"></table></div>
+  </section>
+  <section class="w"><h2>AI technique performance <small>Table 4.2</small></h2>
+    <div class="scroll"><table id="t42"></table></div>
+    <p class="note" style="padding:0 12px">The robust anomaly detector caught 11 of 14 critical hours with no false flag. Persistence forecasting gave 1.50% mean error of warning level against 2.08% for the six hour moving average.</p>
+    <h2 style="border-top:1px solid var(--line)">Backhaul links <small>simulated telemetry, 98% uptime target</small></h2>
+    <div class="scroll"><table id="tbk"></table></div>
+  </section>
+</div>
+
+<style>
+.foot{padding:0 max(2vw,12px) 24px}
+.foot details{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px}
+.foot summary{cursor:pointer;font-weight:700}
+.foot textarea{width:100%;min-height:110px;margin:8px 0;padding:8px;border:1px solid var(--line);border-radius:3px;background:var(--panel2);font:14px/1.4 ui-monospace,monospace}
+.foot button{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:3px;padding:8px 14px;min-height:40px}
+</style>
+<footer class="foot">
+  <p class="note">Sites, people and coordinates are the fictional simulation from the thesis (snapshot 03:04 on 23 Oct 2026, 49 sensors, 20 personnel, 8,281 hourly readings). The clock runs on your device's current date and time: the snapshot is placed at the moment you open the page, and the snapshot alerts keep the same gaps before it as in Table 4.3. In live feed every device is polled at its own rate (gas and vibration every second, pressure every two, level and temperature every five) and drifts with realistic noise around its thesis snapshot value; random excursions modelled on scenarios S1 to S8 can be switched off with the Excursions button; seven day trends are rebuilt from the Table 4.1 statistics and the excursion timings in section 4.1.2, not copied from the workbook. Network response times and link loads are illustrative.</p>
+  <details>
+    <summary>Paste your own readings</summary>
+    <p class="note">One reading per line as TAG,value, for example OS-TF-LVL-01,95.6 or SV-GC-VIB-01,11.9. States, alerts and the risk index update straight away.</p>
+    <textarea id="paste" aria-label="Readings to apply"></textarea>
+    <button id="apply">Apply readings</button> <span class="note" id="pmsg"></span>
+  </details>
+</footer>
+<style>
+#ov{position:fixed;inset:0;background:rgba(10,16,22,.55);z-index:20;display:grid;place-items:center;padding:14px}
+#ov[hidden]{display:none}
+.md{background:var(--panel);border-radius:6px;width:min(1040px,100%);max-height:min(88vh,920px);display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.35);overflow:hidden}
+.md>header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px 6px 16px;background:var(--head);color:#fff}
+.md h3{margin:0;font-size:16px}
+.md>header small{color:#a9b8c5;font-size:12px;display:block;font-weight:400}
+#mx{background:none;border:0;color:#fff;font-size:26px;width:44px;height:44px;line-height:1}
+#mb{overflow:auto;padding:14px 16px 18px}
+#mb h4{margin:16px 0 8px;font-size:13.5px}
+.chips{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;margin-bottom:12px}
+.chip{border:1px solid var(--line);border-radius:4px;padding:8px 10px;background:var(--panel2);font-size:12px;color:var(--mute)}
+.chip b{display:block;font-size:20px;color:var(--ink);font-variant-numeric:tabular-nums}
+.lnk{background:none;border:0;padding:0;color:var(--acc);font-weight:700;text-align:left;cursor:pointer}
+.mbar{height:8px;background:var(--panel2);border-radius:4px;overflow:hidden;min-width:70px}
+.mbar i{display:block;height:100%}
+#mb small{color:var(--mute)}
+</style>
+<div id="ov" hidden><div class="md" role="dialog" aria-modal="true" aria-labelledby="mt"><header><h3 id="mt"></h3><button id="mx" aria-label="Close details">×</button></header><div id="mb"></div></div></div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const CV={normal:'#2e9a44',warning:'#e7a800',alert:'#e0531f',critical:'#c8102e',down:'#8a939c'};
+const RANK={normal:0,down:1,warning:2,alert:3,critical:4};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function rng(seed){let a=0;for(const ch of String(seed))a=(a*31+ch.charCodeAt(0))|0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R0=rng('ssm');
+const NOW0=new Date();NOW0.setMilliseconds(0);
+let viewer=/^viewer/.test(location.hash.slice(1));
+const VIEW_URL=(()=>{try{return location.href.split('#')[0]+'#viewer'}catch(e){return '#viewer'}})();
+const SID=('SSM-'+Math.random().toString(36).slice(2,6)+'-'+Math.random().toString(36).slice(2,6)).toUpperCase();
+function parseHash(h){if(/^viewer/.test(h)){viewer=true;h=h.slice(6).replace(/^-/,'')}const m={'':'summary','fpso-sv':'FPSO-SV','omb-ak':'OMB-AK','osp-vt':'OSP-VT','network-3d':'3d'};return SITES[h]?h:m[h.toLowerCase()]||'summary'}
+function hashFor(v){const b=v==='summary'?'':v==='3d'?'network-3d':v;return viewer?'viewer'+(b?'-'+b.toLowerCase():''):b}
+const DFMT=d=>d.toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'});
+const gauss=()=>{let u=0;while(!u)u=R0();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*R0())};
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+const SITES={
+ 'FPSO-SV':{name:'FPSO Sankofa Venture',type:'Offshore FPSO',net:'10.20',muster:'Living Quarters',backhaul:'VSAT + LTE',
+  zones:[['Helideck',70,150,120,110],['Living Quarters',70,270,120,200],['Power Generation',200,150,130,100],['Fire Protection',200,260,130,90],['Safety Network',200,360,130,110],['Gas Compression',340,150,150,140],['Topsides Process',500,150,200,140,1],['Wellhead and Manifold',710,150,110,140,1],['Hull Storage',340,300,480,170],['Flare',828,140,52,100],['Turret and Mooring',828,250,62,110]],
+  gws:[['SV-GW-01',605,295],['SV-GW-02',335,295],['SV-GW-03',195,255]]},
+ 'OMB-AK':{name:'Ankobra Onshore Maintenance Base',type:'Onshore maintenance base',net:'10.30',muster:'Yard',backhaul:'LoRaWAN + cloud',
+  zones:[['Welding Bay',70,110,200,170],['Workshop Bay',280,110,220,170],['Compressor Shed',510,110,160,170],['Powerhouse',680,110,250,170],['Lube and Oil Store',70,300,180,190],['Yard',260,300,420,190],['Fire Protection',690,300,110,190],['Office',810,300,120,190]],
+  gws:[['OM-GW-01',275,290],['OM-GW-02',675,290]]},
+ 'OSP-VT':{name:'Volta Onshore Storage and Production',type:'Onshore storage and production',net:'10.40',muster:'Control Room',backhaul:'Dual fibre + LTE',
+  zones:[['Crude Tank Farm',60,100,330,240,1],['Production Separation',400,100,250,170],['LPG Storage',660,100,140,170,1],['Flare',810,100,130,170],['Pump Skids',400,280,250,100],['Water Treatment',60,350,330,150],['Power and Utilities',400,390,250,110],['Control Room',660,280,280,220]],
+  gws:[['OS-GW-01',395,345],['OS-GW-02',655,275]]}
+};
+for(const k in SITES)SITES[k].zones=SITES[k].zones.map(([n,x,y,w,h,r])=>({name:n,x,y,w,h,restricted:!!r}));
+
+const S=[
+['SV-TOP-HC-01','FPSO-SV','Topsides Process','HC','HP separator HC detector',3.1,'%LEL',10,20,'up','4 to 20 mA, HART'],
+['SV-TOP-HC-02','FPSO-SV','Topsides Process','HC','Test separator HC detector',12.4,'%LEL',10,20,'up','4 to 20 mA, HART'],
+['SV-TOP-H2S-01','FPSO-SV','Topsides Process','H2S','HP separator H2S detector',1.2,'ppm',10,15,'up','Modbus TCP'],
+['SV-TOP-PT-01','FPSO-SV','Topsides Process','P','HP separator pressure',42.5,'barg',48,52,'up','Modbus TCP'],
+['SV-TOP-LVL-01','FPSO-SV','Topsides Process','L','HP separator radar level',51,'%',80,90,'up','FOUNDATION Fieldbus'],
+['SV-WH-HC-01','FPSO-SV','Wellhead and Manifold','HC','Manifold HC detector',2.4,'%LEL',10,20,'up','4 to 20 mA, HART'],
+['SV-WH-PT-01','FPSO-SV','Wellhead and Manifold','P','Production manifold pressure',118,'barg',135,145,'up','Modbus TCP'],
+['SV-GC-HC-01','FPSO-SV','Gas Compression','HC','Compression module HC detector',1.8,'%LEL',10,20,'up','4 to 20 mA, HART'],
+['SV-GC-VIB-01','FPSO-SV','Gas Compression','V','Export compressor C-101 vibration',8.3,'mm/s',7.1,11.2,'up','PROFINET'],
+['SV-GC-TMP-01','FPSO-SV','Gas Compression','T','C-101 discharge temperature',128,'°C',145,160,'up','PROFINET'],
+['SV-PG-VIB-01','FPSO-SV','Power Generation','V','Main generator turbine vibration',3.2,'mm/s',7.1,11.2,'up','Modbus TCP'],
+['SV-FP-PT-01','FPSO-SV','Fire Protection','P','Firewater ring main pressure',11.8,'barg',9,7,'down','4 to 20 mA'],
+['SV-SAF-NET-01','FPSO-SV','Safety Network','NET','Wireless detector heartbeat','1 stale (HC-014)','',null,null,'state','WirelessHART'],
+['SV-SAF-NET-02','FPSO-SV','Safety Network','NET','Telemetry uptime',99.4,'%',98,95,'down','OPC UA'],
+['SV-HS-LVL-01','FPSO-SV','Hull Storage','L','Cargo tank 6P level',71,'%',90,95,'up','FOUNDATION Fieldbus'],
+['SV-TM-LD-01','FPSO-SV','Turret and Mooring','LD','Mooring line tension',2140,'kN',3500,4200,'up','Modbus, 4 to 20 mA'],
+['SV-HD-WND-01','FPSO-SV','Helideck','W','Helideck wind speed',14,'kn',30,40,'up','Modbus RTU'],
+['SV-FL-FLM-01','FPSO-SV','Flare','FLM','Flare pilot flame detector','Pilot on','',null,null,'state','Hardwired relay'],
+['SV-LQ-SMK-01','FPSO-SV','Living Quarters','SMK','Accommodation smoke detector',0.1,'%obs/m',1,2,'up','Addressable loop'],
+['OM-WS-CO-01','OMB-AK','Welding Bay','CO','Welding bay CO monitor',31,'ppm',25,50,'up','LoRaWAN'],
+['OM-WS-VOC-01','OMB-AK','Welding Bay','VOC','Welding bay VOC monitor',4.2,'ppm',10,25,'up','LoRaWAN'],
+['OM-LS-HC-01','OMB-AK','Lube and Oil Store','HC','Lube store HC detector',1.1,'%LEL',10,20,'up','4 to 20 mA'],
+['OM-LS-LVL-01','OMB-AK','Lube and Oil Store','L','Diesel day tank level',64,'%',90,95,'up','HART'],
+['OM-PH-CO-01','OMB-AK','Powerhouse','CO','Powerhouse CO detector',6,'ppm',25,50,'up','Modbus RTU'],
+['OM-GEN-TMP-01','OMB-AK','Powerhouse','T','Genset G1 coolant temperature',47,'°C',45,55,'up','Modbus RTU'],
+['OM-GEN-VIB-01','OMB-AK','Powerhouse','V','Genset G1 vibration',4.1,'mm/s',7.1,11.2,'up','Modbus RTU'],
+['OM-PH-ELD-01','OMB-AK','Powerhouse','ELD','Switchboard electrical load',62,'%',85,95,'up','Modbus TCP'],
+['OM-CS-PT-01','OMB-AK','Compressor Shed','P','Air receiver pressure',8.6,'barg',10,11,'up','4 to 20 mA'],
+['OM-WB-TMP-01','OMB-AK','Workshop Bay','T','Workshop ambient temperature',33,'°C',40,45,'up','LoRaWAN'],
+['OM-FP-STS-01','OMB-AK','Fire Protection','FP','Fire pump status','Standby, run test due in 2 days','',null,null,'state','Hardwired relay'],
+['OM-FP-LVL-01','OMB-AK','Fire Protection','L','Firewater tank level',88,'%',60,40,'down','HART'],
+['OM-YD-CRN-01','OMB-AK','Yard','LD','Mobile crane load',6.2,'t',18,20,'up','Modbus'],
+['OM-OF-NET-01','OMB-AK','Office','NET','Gateway telemetry uptime',99.1,'%',98,95,'down','MQTT'],
+['OS-TF-HC-01','OSP-VT','Crude Tank Farm','HC','Tank farm HC detector',14.2,'%LEL',10,20,'up','OPC UA'],
+['OS-TF-IR-01','OSP-VT','Crude Tank Farm','IR','Tank bund IR gas camera',0.9,'m3/h',0,0,'event','PoE Ethernet, 4G'],
+['OS-TF-LVL-01','OSP-VT','Crude Tank Farm','L','Crude tank T1 level',92.4,'%',90,95,'up','FOUNDATION Fieldbus'],
+['OS-TF-LVL-02','OSP-VT','Crude Tank Farm','L','Crude tank T2 level',68,'%',90,95,'up','FOUNDATION Fieldbus'],
+['OS-PS-H2S-01','OSP-VT','Production Separation','H2S','Separator H2S detector',2.1,'ppm',10,15,'up','Modbus'],
+['OS-PS-PT-01','OSP-VT','Production Separation','P','Separator pressure',14.2,'barg',18,20,'up','OPC UA'],
+['OS-PS-FLW-01','OSP-VT','Production Separation','F','Crude outlet flow',410,'m3/h',520,560,'up','OPC UA'],
+['OS-PS-IR-01','OSP-VT','Production Separation','IR','Separation area IR camera',0,'m3/h',0,0,'event','PoE Ethernet'],
+['OS-LPG-HC-01','OSP-VT','LPG Storage','HC','LPG bullet HC detector',0.8,'%LEL',10,20,'up','4 to 20 mA, HART'],
+['OS-LPG-PT-01','OSP-VT','LPG Storage','P','LPG bullet pressure',7.4,'barg',12,14,'up','HART'],
+['OS-PMP-HC-01','OSP-VT','Pump Skids','HC','Pump skid HC detector',1.5,'%LEL',10,20,'up','4 to 20 mA'],
+['OS-PMP-PT-01','OSP-VT','Pump Skids','P','Export pump discharge pressure',21,'barg',26,28,'up','OPC UA'],
+['OS-WT-OIW-01','OSP-VT','Water Treatment','OIW','Produced water oil in water',18,'mg/L',29,40,'up','Modbus'],
+['OS-PU-TMP-01','OSP-VT','Power and Utilities','T','Main transformer temperature',61,'°C',80,90,'up','Modbus TCP'],
+['OS-FL-TMP-01','OSP-VT','Flare','T','Flare pilot thermocouple',640,'°C',400,300,'down','4 to 20 mA'],
+['OS-CR-ESD-01','OSP-VT','Control Room','ESD','Emergency shutdown system status','Healthy, armed','',null,null,'state','Hardwired, safety PLC']
+].map(a=>({id:a[0],kind:'sensor',site:a[1],zone:a[2],g:a[3],name:a[4],v:a[5],base:a[5],unit:a[6],warn:a[7],crit:a[8],dir:a[9],proto:a[10]}));
+S.find(s=>s.id==='SV-SAF-NET-01').st='warning';
+
+const P=[
+['P01','Process operator','FPSO-SV','Topsides Process',42,0,null,86],
+['P02','Production technician','FPSO-SV','Topsides Process',81,1,'Topsides Process',79],
+['P03','Mechanical technician','FPSO-SV','Gas Compression',77,1,'Gas Compression',82],
+['P04','Control room operator','FPSO-SV','Living Quarters',90,1,'Living Quarters',68],
+['P05','Marine technician','FPSO-SV','Turret and Mooring',73,1,'Turret and Mooring',80],
+['P06','HSE advisor','FPSO-SV','Living Quarters',88,0,'Living Quarters',71],
+['P07','Helideck officer','FPSO-SV','Helideck',69,1,'Helideck',74],
+['P08','Welder','OMB-AK','Welding Bay',38,1,'Welding Bay',96],
+['P09','Electrician','OMB-AK','Powerhouse',85,1,'Powerhouse',77],
+['P10','Mechanic','OMB-AK','Workshop Bay',76,0,'Workshop Bay',84],
+['P11','Storekeeper','OMB-AK','Lube and Oil Store',92,1,'Lube and Oil Store',70],
+['P12','Rigger','OMB-AK','Yard',64,1,'Yard',89],
+['P13','Base supervisor','OMB-AK','Office',80,0,'Office',69],
+['P14','Tank gauger','OSP-VT','Crude Tank Farm',44,0,null,88],
+['P15','Panel operator','OSP-VT','Control Room',95,1,'Control Room',66],
+['P16','Process technician','OSP-VT','Production Separation',71,1,'Production Separation',78],
+['P17','Pump technician','OSP-VT','Pump Skids',83,0,'Pump Skids',81],
+['P18','Water treatment technician','OSP-VT','Water Treatment',67,1,'Water Treatment',75],
+['P19','Electrical technician','OSP-VT','Power and Utilities',74,0,'Power and Utilities',76],
+['P20','Fire and security officer','OSP-VT','Control Room',86,1,'Control Room',72]
+].map(a=>({id:a[0],kind:'person',role:a[1],site:a[2],home:a[3],zone:a[3],batt:a[4],gps:true,gpsThesis:!!a[5],permit:a[6],hr0:a[7],hr:a[7],gas:0,gasU:'%LEL',g:a[0],proto:'BLE wearable'}));
+
+const I=[];
+for(const k in SITES){
+  SITES[k].gws.forEach(([id,x,y])=>I.push({id,kind:'gw',site:k,zone:null,g:'GW',name:'Area gateway',x0:x,y0:y,proto:'WirelessHART, BLE, fieldbus'}));
+  const z=k==='FPSO-SV'?'Safety Network':k==='OMB-AK'?'Office':'Control Room';
+  const p=k==='FPSO-SV'?'SV':k.slice(0,2);
+  I.push({id:p+'-EDGE-01',kind:'edge',site:k,zone:z,g:'EDGE',name:'Edge industrial PC',proto:'OPC UA, MQTT, Modbus'});
+  I.push({id:p+'-RTR-01',kind:'rtr',site:k,zone:z,g:'RTR',name:'Industrial cellular and fibre router',proto:'Ethernet, LTE, fibre'});
+}
+I.push({id:'SV-WDET-HC014',kind:'wdet',site:'FPSO-SV',zone:'Topsides Process',g:'HC',name:'Wireless gas detector HC-014',proto:'WirelessHART'});
+
+const SUM=[
+ {id:'FPSO-SV',kind:'site',x:150,y:130},{id:'OMB-AK',kind:'site',x:150,y:300},{id:'OSP-VT',kind:'site',x:150,y:470},
+ {id:'CORE',kind:'plat',name:'Platform core',g:'CORE',x:400,y:300},{id:'HIST',kind:'plat',name:'Historian',g:'HIST',x:560,y:170},
+ {id:'AIM',kind:'plat',name:'AI models',g:'AI',x:600,y:300},{id:'RISK',kind:'plat',name:'Risk engine',g:'RISK',x:560,y:430},
+ {id:'ALSV',kind:'plat',name:'Alert service',g:'ALRT',x:740,y:300},{id:'DASH',kind:'user',name:'Safety dashboard',g:'DASH',x:880,y:170},
+ {id:'CTRL',kind:'user',name:'Control rooms',g:'CR',x:900,y:300},{id:'WEAR',kind:'user',name:'Wearable push alerts',g:'WEAR',x:880,y:430}
+];
+const SUML=[['FPSO-SV','CORE','VSAT + LTE'],['OMB-AK','CORE','LoRaWAN, cloud'],['OSP-VT','CORE','Dual fibre + LTE'],['CORE','HIST'],['CORE','AIM'],['CORE','RISK'],['HIST','AIM'],['AIM','ALSV'],['RISK','ALSV'],['ALSV','DASH'],['ALSV','CTRL'],['ALSV','WEAR']];
+
+const ALERTS=[
+['HIGH','Personnel in high risk zone: tank gauger inside bund during active leak','OSP-VT','Crude Tank Farm','03:01','Evacuate the gauger upwind at once; stop all entry to the bund','P14','evac'],
+['HIGH','Personnel in restricted zone: operator at test separator without permit','FPSO-SV','Topsides Process','03:01','Withdraw the operator; suspend the work; verify permit and gas test','P01','evac'],
+['HIGH','IR plume detected, about 0.9 m3/h','OSP-VT','Crude Tank Farm','02:50','Confirm source; isolate T1 and T2 inlet; remove ignition sources; prepare foam','OS-TF-IR-01'],
+['HIGH','Tank farm HC 14.2 %LEL above warning','OSP-VT','Crude Tank Farm','02:47','Increase gas checks at the bund; deploy portable detectors; restrict access','OS-TF-HC-01'],
+['MEDIUM','Tank T1 level 92.4% above 90% warning','OSP-VT','Crude Tank Farm','02:56','Stop or divert receipt into T1; verify high level switch','OS-TF-LVL-01'],
+['MEDIUM','HC 12.4 %LEL at test separator','FPSO-SV','Topsides Process','02:49','Check crossover valves for leak; confirm with second detector','SV-TOP-HC-02'],
+['MEDIUM','Compressor C-101 vibration 8.3 mm/s','FPSO-SV','Gas Compression','02:55','Plan inspection of drive end bearing; prepare for controlled shutdown if trend rises','SV-GC-VIB-01'],
+['MEDIUM','Welding bay CO 31 ppm','OMB-AK','Welding Bay','02:52','Check extraction fan and interlock; pause welding if CO keeps rising','OM-WS-CO-01'],
+['MEDIUM','Genset G1 coolant 47 °C','OMB-AK','Powerhouse','02:57','Inspect coolant level and radiator; reduce load or switch to standby','OM-GEN-TMP-01'],
+['LOW','Sensor heartbeat lost, HC-014','FPSO-SV','Safety Network','03:03','Restore power or link; cover the area with a portable detector meanwhile','SV-WDET-HC014'],
+['LOW','Wearable battery low, operator at 42%','FPSO-SV','Topsides Process','02:58','Swap the monitor before further entry to the process area','P01','swap'],
+['LOW','Wearable battery low, welder at 38%','OMB-AK','Welding Bay','02:59','Swap the monitor at once given high CO','P08','swap'],
+['LOW','Wearable battery low, gauger at 44%','OSP-VT','Crude Tank Farm','02:58','Swap the monitor after evacuation','P14','swap'],
+['LOW','Fire pump weekly run test due in 2 days','OMB-AK','Fire Protection','02:45','Schedule and record the run test','OM-FP-STS-01']
+].map((a,i)=>{const [h,m]=a[4].split(':');const at=new Date(NOW0.getTime()-((3*60+4)-(+h*60+ +m))*60000);return{i,sev:a[0],t:a[1],site:a[2],zone:a[3],time:at.toTimeString().slice(0,5),at,act:a[5],ref:a[6],kind:a[7]||'',ack:null}});
+const ACT={HC:'Confirm with a second detector; restrict access; remove ignition sources',H2S:'Evacuate upwind; no entry without breathing apparatus',CO:'Stop hot work; check extraction fan and interlock',V:'Reduce load; prepare for controlled shutdown',L:'Stop or divert receipt; verify high level switch',T:'Reduce load; inspect cooling',P:'Check relief path; reduce throughput',NET:'Check gateway and backhaul; cover with portable detection'};
+
+const SCN=[
+['S1','FPSO-SV','Hydrocarbon gas near test separator with unpermitted entry',['SV-TOP-HC-02','P01','P02'],'HC warning at 02:49; operator P01 entered at 03:01 without a permit, monitor at 42%, no GPS.'],
+['S2','FPSO-SV','Export compressor vibration rising to critical',['SV-GC-VIB-01','SV-GC-TMP-01'],'C-101 jumped from 8.58 to 12.97 mm/s at 17:00 on 19 Oct and stayed critical for four hours, peak 13.31.'],
+['S3','FPSO-SV','Wireless detector heartbeat lost',['SV-SAF-NET-01','SV-WDET-HC014'],'HC-014 silent for more than 120 s; safety network in WARNING all week.'],
+['S4','OMB-AK','CO build up during welding',['OM-WS-CO-01','OM-WS-VOC-01','P08'],'CO jumped to 52.33 ppm at 13:00 on 20 Oct, critical for three hours; welder monitor at 38%.'],
+['S5','OMB-AK','Genset overheating',['OM-GEN-TMP-01','OM-GEN-VIB-01','OM-PH-CO-01'],'Coolant held above the 45 °C warning for all 169 hours, peak 49.73 °C.'],
+['S6','OSP-VT','Tank farm leak with gauger inside bund',['OS-TF-HC-01','OS-TF-IR-01','OS-TF-LVL-01','P14'],'Gas 02:47, IR plume 02:50, T1 high 02:56, low battery 02:58, gauger inside bund 03:01.'],
+['S7','OSP-VT','Crude tanks overfill',['OS-TF-LVL-01','OS-TF-LVL-02'],'T1 reached 96.6% at 03:00 on 21 Oct and passed 95% three times in four hours, peak 96.9%.'],
+['S8','OSP-VT','H2S release at separator',['OS-PS-H2S-01'],'H2S spiked from about 2 ppm to 15.26 then 16.43 ppm on 17 Oct, then fell back.']
+];
+const ALL=[...S,...P,...I];const BY={};ALL.forEach(n=>BY[n.id]=n);
+// simulated GPS fix: fictional site anchors in the Western Region, plan units to metres
+const GPSA={'FPSO-SV':[4.5890,-2.9350,.35],'OMB-AK':[4.8930,-1.7480,.4],'OSP-VT':[4.9420,-1.6960,.4]};
+function gpsFix(p){const [la,lo,m]=GPSA[p.site];const q=pos[p.id]||{x:500,y:300};const lat=la-(q.y-300)*m/111320,lon=lo+(q.x-500)*m/(111320*Math.cos(la*Math.PI/180));return{lat,lon,acc:2+((p.idx||0)%3),txt:`${Math.abs(lat).toFixed(5)}° ${lat>=0?'N':'S'}, ${Math.abs(lon).toFixed(5)}° ${lon>=0?'E':'W'}`}}
+const GAS=new Set(['HC','H2S','CO','VOC']);
+
+// ---------- status and risk
+function status(n){
+  if(n.kind==='person')return n.batt<50?'warning':'normal';
+  if(n.kind==='wdet')return n.fixed?'normal':'down';
+  if(n.kind!=='sensor')return 'normal';
+  if(n.dir==='state')return n.st||'normal';
+  if(n.dir==='event')return n.v>0?'alert':'normal';
+  const v=+n.v;
+  if(n.dir==='up')return v>=n.crit?'critical':v>=n.warn?'warning':'normal';
+  return v<=n.crit?'critical':v<=n.warn?'warning':'normal';
+}
+function hazard(n){
+  if(n.dir==='state')return n.st==='warning'?0.5:0;
+  if(n.dir==='event')return n.v>0?1:0;
+  const v=+n.v,w=n.warn,c=n.crit;
+  if(n.dir==='up'){if(v<w)return .5*v/w;if(v<c)return .5+.5*(v-w)/(c-w);return Math.min(1.2,1+.2*(v-c)/(c-w))}
+  if(v>w)return .5*w/v;if(v>c)return .5+.5*(w-v)/(w-c);return Math.min(1.2,1+.2*(c-v)/(w-c));
+}
+function zoneOf(site,x,y){return SITES[site].zones.find(z=>x>=z.x&&x<=z.x+z.w&&y>=z.y&&y<=z.y+z.h)}
+function risks(){
+  const out=[];
+  for(const k in SITES)for(const z of SITES[k].zones){
+    let H=0,worst=null;S.forEach(s=>{if(s.site===k&&s.zone===z.name){const h=hazard(s);if(h>=H){H=h;worst=s}}});
+    const pp=P.filter(p=>p.site===k&&p.zone===z.name);
+    const n=pp.length,v=pp.filter(p=>p.batt<50).length,b=z.restricted?pp.filter(p=>p.permit!==z.name).length:0;
+    out.push({site:k,zone:z.name,restricted:z.restricted,H,n,v,b,worst,R:100*H*(1+.25*n+.5*v+b)});
+  }
+  return out.sort((a,b)=>b.R-a.R);
+}
+const fmtN=v=>Math.abs(v)>=100?v.toFixed(0):v.toFixed(Math.abs(v)<10?2:1);
+function fmt(n){if(n.kind==='person')return `${Math.round(n.hr)} bpm`;if(n.kind!=='sensor')return '';return typeof n.v==='number'?`${fmtN(n.v)} ${n.unit}`:n.v}
+
+// ---------- layout
+let pos={};const LKEY='ssm-layout-v1';
+function defaults(){
+  const d={};
+  for(const k in SITES){
+    for(const z of SITES[k].zones){
+      const items=[...S,...I].filter(n=>n.site===k&&n.zone===z.name);
+      if(!items.length)continue;
+      const cols=Math.max(1,Math.min(items.length,Math.round(Math.sqrt(items.length*z.w/(z.h-20)))));
+      const rows=Math.ceil(items.length/cols),dx=z.w/cols,dy=(z.h-20)/rows;
+      items.forEach((n,i)=>{d[n.id]={x:z.x+dx*(i%cols+.5),y:z.y+20+dy*(Math.floor(i/cols)+.5)-4}});
+    }
+    I.filter(n=>n.kind==='gw'&&n.site===k).forEach(n=>d[n.id]={x:n.x0,y:n.y0});
+  }
+  SUM.forEach(n=>d['S:'+n.id]={x:n.x,y:n.y});
+  return d;
+}
+function placePeople(){P.forEach(p=>{const z=SITES[p.site].zones.find(z=>z.name===p.zone);const r=rng(p.id);pos[p.id]={x:z.x+14+r()*(z.w-28),y:z.y+24+r()*(z.h-36)};p.tx=null})}
+function loadLayout(){pos=defaults();try{const s=JSON.parse(localStorage.getItem(LKEY)||'{}');for(const k in s)if(pos[k])pos[k]=s[k]}catch(e){}placePeople()}
+function saveLayout(){try{const o={};for(const k in pos)if(!BY[k]||BY[k].kind!=='person')o[k]=pos[k];localStorage.setItem(LKEY,JSON.stringify(o))}catch(e){}}
+loadLayout();
+const parent={};
+function nearestGw(site,x,y){let best=null,bd=1e9;I.forEach(g=>{if(g.kind==='gw'&&g.site===site){const p=pos[g.id];const d=(p.x-x)**2+(p.y-y)**2;if(d<bd){bd=d;best=g.id}}});return best}
+function wire(){[...S,...I].forEach(n=>{if(n.kind==='gw')parent[n.id]=I.find(e=>e.kind==='edge'&&e.site===n.site).id;else if(n.kind==='edge')parent[n.id]=I.find(e=>e.kind==='rtr'&&e.site===n.site).id;else if(n.kind!=='rtr')parent[n.id]=nearestGw(n.site,pos[n.id].x,pos[n.id].y)})}
+wire();
+
+// ---------- live simulation engine
+let simT=new Date(NOW0.getTime()-60000),simSec=0;const T0=new Date(NOW0);
+const hhmm=d=>d.toTimeString().slice(0,8);
+const POLL={HC:1,H2S:1,CO:1,VOC:1,V:1,IR:1,P:2,F:2,LD:2,W:2,SMK:2,FLM:2,ELD:3,T:5,L:5,OIW:10,NET:5,FP:5,ESD:5};
+const buf={};
+function push(id,v){const b=buf[id]||(buf[id]=[]);b.push({t:simSec,v});if(b.length>420)b.shift()}
+S.forEach(n=>{n.mu=n.base;n.poll=POLL[n.g]||3;n.next=Math.floor(R0()*n.poll);n.prevSt=status(n);n.baseSt=n.prevSt;n.since=new Date(simT);n.last=null;n.cnt=0;n.vol=n.g==='NET'?0.001:0.004});
+P.forEach((p,i)=>{p.idx=i;p.since=new Date(simT)});
+I.forEach(n=>{n.since=new Date(simT)});
+const rt0={},rt={},loss={},util={};
+ALL.forEach(n=>{rt0[n.id]=(n.site==='FPSO-SV'?14:n.site==='OMB-AK'?22:8)+Math.round(R0()*14);rt[n.id]=rt0[n.id];loss[n.id]=0});
+const BK=[['FPSO-SV','VSAT primary',620,1],['FPSO-SV','LTE fallback',62,.15],['OMB-AK','LoRaWAN to cloud',190,1],['OSP-VT','Fibre A',4,1],['OSP-VT','Fibre B',5,.45],['OSP-VT','LTE standby',64,.05]].map(a=>({site:a[0],name:a[1],l0:a[2],lat:a[2],share:a[3],load:20,loss:0}));
+const msgs=[],evts=[];let msgTotal=0;const rate=[];const perSite={'FPSO-SV':0,'OMB-AK':0,'OSP-VT':0};const perProto={};let siteTick={};
+function emit(m){m.t=hhmm(simT);msgs.push(m);if(msgs.length>300)msgs.shift();if(m.k!=='data'){evts.push(m);if(evts.length>200)evts.shift()}if(m.k==='data'){msgTotal++;perSite[m.site]++;perProto[m.proto]=(perProto[m.proto]||0)+1;siteTick[m.site]=(siteTick[m.site]||0)+1}}
+const EXC=[['SV-GC-VIB-01',13.1],['OM-WS-CO-01',52.6],['OS-TF-HC-01',22.7],['OS-TF-LVL-01',96.7],['OS-PS-H2S-01',16.3],['SV-TOP-HC-02',21.2],['OM-GEN-TMP-01',56.2],['SV-TOP-PT-01',52.6],['OS-LPG-HC-01',11.4],['OS-PS-IR-01',0.6]];
+let nextEv=75,excOn=true;
+function sample(n){
+  if(n.dir==='state')return;
+  if(n.dir==='event'){n.v=n.mu>0?Math.max(.05,n.v+.35*(n.mu-n.v)+.05*gauss()):0;return}
+  const k=Math.min(1,(n.ev?.45:.15)*Math.min(n.poll,3));
+  const sg=Math.max(.008,Math.abs(n.base)*n.vol)*(n.ev?2.5:1)*Math.sqrt(Math.min(n.poll,3));
+  let v=n.v+k*(n.mu-n.v)+sg*gauss();
+  if(n.unit==='%')v=Math.min(100,v);
+  n.v=Math.max(0,v);
+}
+function alertActive(a){
+  if(a.kind==='evac')return BY[a.ref].zone===a.zone;
+  if(a.kind==='swap')return BY[a.ref].batt<50;
+  if(a.kind==='auto')return RANK[status(BY[a.ref])]>RANK[a.baseSt];
+  const n=BY[a.ref];if(n&&n.kind==='sensor'&&n.dir!=='state')return status(n)!=='normal';
+  if(n&&n.kind==='wdet')return status(n)==='down';
+  return !a.closed;
+}
+function raiseAuto(n,st){
+  const sev=RANK[st]>=3?'HIGH':'MEDIUM';
+  const ex=ALERTS.find(a=>a.kind==='auto'&&a.ref===n.id&&alertActive(a));
+  const t=`${n.name} ${fmt(n)}, ${st.toUpperCase()}`;
+  if(ex){if(sev==='HIGH'&&ex.sev!=='HIGH'){ex.sev='HIGH';ex.t=t;ex.ack=null}return}
+  ALERTS.push({i:ALERTS.length,sev,t,site:n.site,zone:n.zone,time:hhmm(simT).slice(0,5),at:new Date(simT),act:ACT[n.g]||'Investigate and confirm the reading locally',ref:n.id,kind:'auto',baseSt:n.baseSt,ack:null,auto:true});
+}
+function step(now){
+  simSec++;simT=now||new Date(simT.getTime()+1000);siteTick={};
+  if(excOn&&simSec>=nextEv){
+    const c=EXC.filter(([id])=>!BY[id].ev);
+    if(c.length){const [id,pk]=c[Math.floor(R0()*c.length)];const n=BY[id];n.ev={end:simSec+18+Math.round(R0()*22)};n.mu=pk;emit({k:'evt',id,site:n.site,txt:`EVENT excursion developing on ${n.name}`})}
+    nextEv=simSec+35+Math.round(R0()*40);
+  }
+  const gwMsg={};let tickMsgs=0;
+  S.forEach(n=>{
+    if(n.ev&&simSec>=n.ev.end){n.ev=null;n.mu=n.base;emit({k:'evt',id:n.id,site:n.site,txt:`EVENT ${n.name} recovering`})}
+    if(simSec<n.next)return;n.next=simSec+n.poll;
+    sample(n);n.cnt++;n.last=new Date(simT);tickMsgs++;
+    const gw=parent[n.id];gwMsg[gw]=(gwMsg[gw]||0)+1;
+    if(typeof n.v==='number')push(n.id,n.v);
+    emit({k:'data',id:n.id,site:n.site,proto:n.proto.split(',')[0],txt:fmt(n)});
+    const st=status(n);
+    if(st!==n.prevSt){emit({k:'chg',id:n.id,site:n.site,st,txt:`${n.prevSt.toUpperCase()} to ${st.toUpperCase()} at ${fmt(n)}`});if(RANK[st]>RANK[n.prevSt]&&RANK[st]>RANK[n.baseSt])raiseAuto(n,st);n.prevSt=st;n.since=new Date(simT)}
+  });
+  P.forEach(p=>{
+    const was=status(p);
+    p.batt=Math.max(1,p.batt-.004);
+    p.hr=p.hr+.2*(p.hr0-p.hr)+1.1*gauss();
+    let best=null,bh=-1;S.forEach(s=>{if(s.site===p.site&&s.zone===p.zone&&GAS.has(s.g)){const h=hazard(s);if(h>bh){bh=h;best=s}}});
+    if(best){p.gasU=best.unit;p.gas=Math.max(0,best.v*(.9+.04*gauss()))}else{p.gasU='%LEL';p.gas=Math.max(0,.3+.15*gauss())}
+    if(simSec%2===0)push(p.id,p.hr);
+    if((simSec+p.idx)%5===0){const g=nearestGw(p.site,pos[p.id].x,pos[p.id].y);gwMsg[g]=(gwMsg[g]||0)+1;tickMsgs++;emit({k:'data',id:p.id,site:p.site,proto:'BLE',txt:`HR ${Math.round(p.hr)} bpm, gas ${fmtN(p.gas)} ${p.gasU}, battery ${Math.round(p.batt)}%`})}
+    const now=status(p);if(now!==was){p.since=new Date(simT);emit({k:'chg',id:p.id,site:p.site,st:now,txt:`wearable ${now.toUpperCase()}, battery ${Math.round(p.batt)}%`})}
+    if(!p.zone||(drag&&drag.id===p.id))return;
+    const z=SITES[p.site].zones.find(z=>z.name===p.zone);const c=pos[p.id];
+    if(!p.tx||Math.hypot(p.tx.x-c.x,p.tx.y-c.y)<4)p.tx={x:z.x+14+R0()*(z.w-28),y:z.y+24+R0()*(z.h-36)};
+    c.x+=(p.tx.x-c.x)*.12;c.y+=(p.tx.y-c.y)*.12;
+  });
+  rate.push(tickMsgs);if(rate.length>10)rate.shift();
+  const sm={};
+  I.forEach(n=>{if(n.kind==='gw'){util[n.id]=clamp(Math.round(8+(gwMsg[n.id]||0)*7+gauss()*2),2,98);sm[n.site]=(sm[n.site]||0)+(gwMsg[n.id]||0)}});
+  I.forEach(n=>{if(n.kind==='edge')util[n.id]=clamp(Math.round(16+(sm[n.site]||0)*2.4+gauss()*2),2,98)});
+  ALL.forEach(n=>{rt[n.id]=Math.max(1,rt[n.id]+.3*(rt0[n.id]-rt[n.id])+gauss()*1.4);loss[n.id]=R0()<.01?1:0});
+  BK.forEach(b=>{b.lat=Math.max(1,b.lat+.3*(b.l0-b.lat)+gauss()*b.l0*.03);b.load=clamp(Math.round((6+(sm[b.site]||0)*3.2)*b.share+gauss()),1,98);b.loss=R0()<.03?(b.l0>100?0.4:0.1):0});
+  SUML.forEach(([a,b])=>{const k=a+'>'+b;util[k]=SITES[a]?clamp(Math.round(12+(sm[a]||0)*2.6+gauss()*2),2,98):clamp(Math.round((util[k]||35)+.2*(35+tickMsgs*.6-(util[k]||35))+gauss()*2),2,98)});
+  ALERTS.forEach(a=>{if(a.auto){const on=alertActive(a);if(!on&&!a.cleared)a.cleared=simSec;if(on)a.cleared=null}});
+}
+
+// ---------- UI state
+let view='summary',sel=null,hl=[],live=true,unlocked=false,showPpl=true,labels=true,dtab='live',fm='all',mkey=null,mf='all';
+let ptr=false,drag=null;
+addEventListener('pointerdown',()=>ptr=true,true);
+addEventListener('pointerup',()=>setTimeout(()=>ptr=false,60),true);
+addEventListener('pointercancel',()=>ptr=false,true);
+const svg=$('#map');
+
+// ---------- map drawing
+function nodeG(n,x,y){
+  const st=status(n),c=CV[st];
+  const cls='node'+(n.kind==='person'?' person':'')+(sel===n.id?' sel':'')+(hl.includes(n.id)?' hl':'');
+  const lb=n.kind==='person'?n.id:n.id.replace(/^(SV|OM|OS)-/,'');
+  let body;
+  if(n.kind==='person')body=`<circle class="ring" r="18"/><circle r="11" class="bx" stroke="${n.batt<50?CV.warning:CV.normal}"/><circle cy="-3.5" r="3" fill="var(--ink)"/><path d="M-5.5 6.5c0-4 2.5-6 5.5-6s5.5 2 5.5 6" fill="var(--ink)"/>`;
+  else if(n.kind==='gw')body=`<circle class="ring" r="19"/><path class="bx" stroke="${c}" d="M-13 0-6.5-11.3H6.5L13 0 6.5 11.3H-6.5Z"/><text class="gl" y="3">GW</text>`;
+  else{const w=n.g.length>3?17:13;body=`<circle class="ring" r="${w+6}"/><rect class="bx" x="${-w}" y="-11" width="${2*w}" height="22" rx="3" stroke="${c}"/><text class="gl" y="3">${esc(n.g)}</text>`}
+  const badge=st==='down'?`<g transform="translate(11,-10)"><circle r="5" fill="${c}"/><path d="M-2.2-2.2 2.2 2.2M2.2-2.2-2.2 2.2" stroke="#fff" stroke-width="1.4"/></g>`:`<circle class="bd" cx="11" cy="-10" r="4.5" fill="${c}" stroke="var(--panel)" stroke-width="1.5"/>`;
+  return `<g class="${cls}" data-id="${esc(n.id)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})">${body}${badge}<text class="lb" y="${n.kind==='person'?24:25}">${esc(lb)}</text></g>`;
+}
+const uc=u=>u>=90?CV.critical:u>=75?CV.warning:CV.normal;
+function worstSite(k){let w='normal';[...S,...I].forEach(n=>{if(n.site===k){const s=status(n);if(RANK[s]>RANK[w])w=s}});return w}
+function linksSVG(){
+  let h='';
+  if(view==='summary'){
+    for(const [a,b,lab] of SUML){
+      const p=pos['S:'+a],q=pos['S:'+b];const u=util[a+'>'+b]??30;
+      const st=SITES[a]?worstSite(a):'normal';const col=st==='normal'?uc(u):CV[st];
+      h+=`<line class="lk bk" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="${col}"/><text class="lt" x="${(p.x+q.x)/2}" y="${(p.y+q.y)/2-6}" text-anchor="middle" fill="${uc(u)}">${u}%${lab?' · '+esc(lab):''}</text>`;
+    }
+    return h;
+  }
+  [...S,...I].filter(n=>n.site===view).forEach(n=>{
+    const pa=parent[n.id];if(!pa)return;
+    const p=pos[n.id],q=pos[pa],st=status(n);
+    if(n.kind==='gw'||n.kind==='edge'){const u=util[n.id]??20;h+=`<line class="lk bk" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="${uc(u)}"/><text class="lt" x="${(p.x+q.x)/2}" y="${(p.y+q.y)/2-5}" text-anchor="middle" fill="${uc(u)}">${u}%</text>`}
+    else{const wl=n.kind==='wdet'||/Wireless|LoRa|BLE/.test(n.proto);const fresh=n.last&&simT-n.last<1100;h+=`<line class="lk${wl?' w':''}" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="${CV[st]}" stroke-opacity="${st==='normal'?(fresh?.85:.4):.95}" stroke-width="${fresh?2.4:1.6}"/>`}
+  });
+  if(showPpl)P.filter(p=>p.site===view).forEach(pp=>{const p=pos[pp.id];const g=nearestGw(view,p.x,p.y);const q=pos[g];pp.gw=g;h+=`<line class="lk w" x1="${p.x}" y1="${p.y}" x2="${q.x}" y2="${q.y}" stroke="var(--acc)" stroke-opacity="${(simSec+pp.idx)%5===0?.95:.45}"/>`});
+  return h;
+}
+function decoSVG(k){
+  if(k==='FPSO-SV')return `<path class="hull" d="M50 120H820Q990 300 820 480H50Z"/><text class="zt" x="60" y="112">Bow to the right · turret moored</text>`;
+  if(k==='OMB-AK')return `<rect class="hull" x="55" y="92" width="890" height="410" rx="6"/>`;
+  return `<rect class="hull" x="45" y="85" width="910" height="430" rx="6"/><circle class="deco" cx="150" cy="235" r="62"/><circle class="deco" cx="300" cy="235" r="62"/><text class="zt" x="150" y="312" text-anchor="middle">T1</text><text class="zt" x="300" y="312" text-anchor="middle">T2</text><rect class="deco" x="672" y="200" width="116" height="24" rx="12"/><rect class="deco" x="672" y="232" width="116" height="24" rx="12"/>`;
+}
+const rcol=R=>R>=150?CV.critical:R>=75?CV.warning:'var(--mute)';
+function cntHTML(k){const ss=S.filter(s=>s.site===k);const c=x=>ss.filter(s=>status(s)===x).length;return `<tspan fill="${CV.normal}">${c('normal')}</tspan> · <tspan fill="${CV.warning}">${c('warning')}</tspan> · <tspan fill="${CV.alert}">${c('alert')+c('critical')}</tspan>`}
+const VB={summary:[0,25,1000,535],'FPSO-SV':[35,98,965,392],'OMB-AK':[45,82,910,428],'OSP-VT':[35,75,930,450]};
+function draw(){
+  if(view==='3d')return;
+  const vb=VB[view];svg.setAttribute('viewBox',vb.join(' '));svg.parentNode.style.aspectRatio=vb[2]+'/'+vb[3];
+  svg.classList.toggle('nolab',!labels);svg.classList.toggle('unl',unlocked);
+  let h='';
+  if(view==='summary'){
+    h+=`<text class="zt" x="150" y="45" text-anchor="middle">Field, connectivity and edge</text><text class="zt" x="560" y="45" text-anchor="middle">Platform layer</text><text class="zt" x="890" y="45" text-anchor="middle">User layer</text><g id="lk">${linksSVG()}</g><g>`;
+    for(const n of SUM){
+      const p=pos['S:'+n.id];
+      if(n.kind==='site'){const st=worstSite(n.id);
+        h+=`<g class="node${sel==='S:'+n.id?' sel':''}" data-id="S:${n.id}" transform="translate(${p.x},${p.y})"><circle class="ring" r="44"/><circle r="38" class="bx" stroke="${CV[st]}" stroke-width="4"/><text class="gl" y="-8" style="font-size:12px">${n.id}</text><text class="gl" y="7" style="font-size:9.5px;fill:var(--mute)">${S.filter(s=>s.site===n.id).length} sensors</text><text class="gl cnt" y="20" style="font-size:9.5px">${cntHTML(n.id)}</text><circle class="bd" cx="28" cy="-28" r="7" fill="${CV[st]}" stroke="var(--panel)" stroke-width="2"/><text class="lb" y="54">${esc(SITES[n.id].name)}</text></g>`}
+      else h+=nodeG({...n,id:'S:'+n.id},p.x,p.y).replace(/<text class="lb"[^>]*>[^<]*<\/text>/,`<text class="lb" y="27">${esc(n.name)}</text>`);
+    }
+    h+='</g>';
+  }else{
+    const st=SITES[view];h+=decoSVG(view);
+    const rk=risks();
+    for(const z of st.zones){
+      const r=rk.find(r=>r.site===view&&r.zone===z.name);
+      const fits=z.name.length*6.4<z.w-12;
+      const nm=fits?esc(z.name):z.name.split(' ').reduce((a,w)=>{const l=a[a.length-1];if(l&&(l+' '+w).length*6.4<z.w-10)a[a.length-1]=l+' '+w;else a.push(w);return a},[]).map((t,i)=>`<tspan x="${z.x+5}" dy="${i?12:0}">${esc(t)}</tspan>`).join('');
+      h+=`<rect class="zr${z.restricted?' restr':''}" x="${z.x}" y="${z.y}" width="${z.w}" height="${z.h}" rx="4"/><text class="zt" x="${z.x+5}" y="${z.y+13}">${nm}</text><text class="zs" data-zr="${esc(z.name)}" x="${z.x+5}" y="${z.y+z.h-6}" fill="${rcol(r.R)}">R ${r.R.toFixed(0)}</text>`;
+    }
+    h+=`<g id="lk">${linksSVG()}</g><g>`;
+    [...S,...I].filter(n=>n.site===view).forEach(n=>{const p=pos[n.id];h+=nodeG(n,p.x,p.y)});
+    h+='</g><g id="pl">';
+    if(showPpl)P.filter(n=>n.site===view).forEach(n=>{const p=pos[n.id];h+=nodeG(n,p.x,p.y)});
+    h+='</g>';
+  }
+  svg.innerHTML=h;
+}
+function redrawLinks(){const g=svg.querySelector('#lk');if(g)g.innerHTML=linksSVG()}
+function updMap(rk){
+  if(drag||view==='3d')return;
+  svg.querySelectorAll('.node').forEach(g=>{
+    const id=g.dataset.id;
+    if(id.startsWith('S:')){const k=id.slice(2);if(SITES[k]){const st=worstSite(k);g.querySelector('.bx').setAttribute('stroke',CV[st]);g.querySelector('.bd').setAttribute('fill',CV[st]);g.querySelector('.cnt').innerHTML=cntHTML(k)}return}
+    const n=BY[id];const st=status(n);
+    if(n.kind==='person'){g.querySelector('.bx').setAttribute('stroke',n.batt<50?CV.warning:CV.normal);g.setAttribute('transform',`translate(${pos[id].x.toFixed(1)},${pos[id].y.toFixed(1)})`)}
+    else g.querySelector('.bx').setAttribute('stroke',CV[st]);
+    const bd=g.querySelector('.bd');if(bd)bd.setAttribute('fill',CV[st]);
+  });
+  svg.querySelectorAll('[data-zr]').forEach(t=>{const r=rk.find(r=>r.site===view&&r.zone===t.dataset.zr);if(r){t.textContent='R '+r.R.toFixed(0);t.setAttribute('fill',rcol(r.R))}});
+  redrawLinks();
+}
+
+// ---------- widgets
+function openAlerts(){return ALERTS.filter(alertActive)}
+function kpis(rk){
+  const c={normal:0,warning:0,alert:0,critical:0};S.forEach(s=>c[status(s)]++);
+  const op=openAlerts(),un=op.filter(a=>!a.ack).length;
+  const r=rate.reduce((a,b)=>a+b,0)/Math.max(1,rate.length);
+  $('#k1s').textContent=`${r.toFixed(1)} readings per second · 3 sites`;
+  $('#k2').innerHTML=`<span style="color:${CV.normal}">${c.normal}</span> <span style="font-size:15px;color:var(--mute)">up</span>`;
+  $('#k2s').innerHTML=`${c.warning} warning · ${c.alert} alert · ${c.critical} critical<div class="stbar">${['normal','warning','alert','critical'].map(k=>`<i style="width:${c[k]/49*100}%;background:${CV[k]}"></i>`).join('')}</div>`;
+  $('#k3').textContent=op.length;$('#k3').style.color=op.some(a=>a.sev==='HIGH'&&!a.ack)?CV.critical:'';
+  $('#k3s').textContent=`${un} not acknowledged · ${op.filter(a=>a.sev==='HIGH').length} high`;
+  $('#k4').textContent=rk[0].R.toFixed(1);$('#k4').style.color=rcol(rk[0].R);
+  $('#k4s').textContent=`${rk[0].zone}, ${rk[0].site}`;
+  $('#k5s').textContent=`${P.filter(p=>p.batt<50).length} monitors below 50% · GPS on for all ${P.filter(p=>p.gps).length}`;
+  $('#k6').textContent=(8281+msgTotal).toLocaleString('en-GB');
+  $('#k6s').textContent=`8,281 historian + ${msgTotal.toLocaleString('en-GB')} live`;
+}
+let riskKey='';
+function riskW(rk){
+  const top=rk.slice(0,10),mx=Math.max(300,top[0].R),key=top.map(r=>r.site+r.zone).join('|');
+  if(key!==riskKey&&!ptr){riskKey=key;$('#risk').innerHTML=top.map((r,i)=>`<button class="rr" data-site="${r.site}" data-ri="${i}"><span>${esc(r.zone)} <small>${r.site}</small></span><b></b><div class="bar"><i></i></div><small style="grid-column:1/-1"></small></button>`).join('')}
+  if(key!==riskKey)return;
+  top.forEach((r,i)=>{const el=$(`[data-ri="${i}"]`);if(!el)return;const col=r.R>=150?CV.critical:r.R>=75?CV.warning:CV.normal;el.querySelector('b').textContent=r.R.toFixed(1);const bi=el.querySelector('.bar i');bi.style.width=(r.R/mx*100)+'%';bi.style.background=col;el.querySelectorAll('small')[1].textContent=`H ${r.H.toFixed(2)} · n ${r.n} · v ${r.v} · b ${r.b}`});
+}
+const SEVC={HIGH:CV.critical,MEDIUM:CV.warning,LOW:'#5d7a94'};
+const SEVR={HIGH:3,MEDIUM:2,LOW:1};
+function age(a){const s=Math.max(0,Math.round((simT-a.at)/1000));return s<60?`${s} s`:`${Math.floor(s/60)} min ${String(s%60).padStart(2,'0')} s`}
+function visibleAlerts(){return ALERTS.filter(a=>!(a.auto&&a.cleared&&simSec-a.cleared>90)).sort((a,b)=>(alertActive(b)-alertActive(a))||(SEVR[b.sev]-SEVR[a.sev])||(b.at-a.at))}
+function alertCard(a){
+  const on=alertActive(a),btn=[];
+  if(on&&!a.ack)btn.push(`<button data-ack="${a.i}">Acknowledge</button>`);
+  if(on&&a.kind==='evac')btn.push(`<button data-evac="${a.i}">Evacuate to ${esc(SITES[a.site].muster)}</button>`);
+  if(on&&a.kind==='swap')btn.push(`<button data-swap="${a.i}">Swap monitor</button>`);
+  btn.push(`<button data-guide="${a.i}">How to resolve</button>`);btn.push(`<button data-go="${esc(a.ref)}">Show on map</button>`);
+  const state=!on?'Cleared':a.ack?`Acknowledged ${a.ack}`:`open <span data-age="${a.i}">${age(a)}</span>, not acknowledged`;
+  return `<div class="a${on?'':' done'}"><header><span class="sev" style="background:${SEVC[a.sev]}">${a.auto?'NEW ':''}${a.sev}</span><b>${esc(a.t)}</b></header><p>${a.site} · ${esc(a.zone)} · raised ${a.time} · ${state}</p><p style="color:var(--ink)">${esc(a.act)}</p><div class="act">${btn.join('')}</div></div>`;
+}
+let alKey='';
+function alertsW(){
+  const vis=visibleAlerts(),act=vis.filter(alertActive);
+  $('#acount').textContent=`${act.length} open · ${act.filter(a=>!a.ack).length} unacknowledged`;
+  const key=vis.map(a=>a.i+(alertActive(a)?'o':'c')+(a.ack?'k':'')+a.sev).join(',');
+  if(key!==alKey&&!ptr){alKey=key;$('#alerts').innerHTML=vis.map(alertCard).join('')}
+  document.querySelectorAll('[data-age]').forEach(e=>{e.textContent=age(ALERTS[+e.dataset.age])});
+}
+function treeW(){
+  const q=$('#q').value.trim().toLowerCase();
+  const match=n=>!q||[n.id,n.zone,n.name,n.role].join(' ').toLowerCase().includes(q);
+  let h='',tot=0;
+  const row=n=>`<button class="row${sel===n.id?' sel':''}" data-go="${esc(n.id)}"><i class="dot" data-td="${esc(n.id)}" style="background:${CV[status(n)]}"></i><span>${esc(n.id)}${n.kind==='person'?' · '+esc(n.role):''}</span><em data-tv="${esc(n.id)}"></em></button>`;
+  for(const k in SITES){
+    let inner='';
+    for(const z of SITES[k].zones){const ns=[...S,...I,...P].filter(n=>n.site===k&&n.zone===z.name&&match(n));if(!ns.length)continue;tot+=ns.length;inner+=`<details open><summary class="z">${esc(z.name)}</summary>${ns.map(row).join('')}</details>`}
+    const gw=I.filter(n=>n.site===k&&!n.zone&&match(n));tot+=gw.length;if(gw.length)inner+=`<details><summary class="z">Gateways</summary>${gw.map(row).join('')}</details>`;
+    const un=P.filter(p=>p.site===k&&!p.zone&&match(p));tot+=un.length;if(un.length)inner+=`<details open><summary class="z">Outside any zone</summary>${un.map(row).join('')}</details>`;
+    if(inner)h+=`<details open><summary><i class="dot" data-ts="${k}" style="background:${CV[worstSite(k)]}"></i>${k}</summary>${inner}</details>`;
+  }
+  $('#tree').innerHTML=h||'<p class="note" style="padding:8px">No node matches that search.</p>';
+  $('#ncount').textContent=`${tot} of ${ALL.length}`;treeVals();
+}
+function nodeVal(n){if(n.kind==='person')return Math.round(n.batt)+'%';if(n.kind==='sensor')return fmt(n);if(n.kind==='wdet')return 'no response';return Math.round(rt[n.id])+' ms'}
+function treeVals(){
+  document.querySelectorAll('[data-tv]').forEach(e=>{e.textContent=nodeVal(BY[e.dataset.tv])});
+  document.querySelectorAll('[data-td]').forEach(e=>{e.style.background=CV[status(BY[e.dataset.td])]});
+  document.querySelectorAll('[data-ts]').forEach(e=>{e.style.background=CV[worstSite(e.dataset.ts)]});
+}
+function pplRows(){return P.map(p=>`<tr><td><button class="lnk" data-go="${p.id}">${p.id}</button></td><td>${esc(p.role)}</td><td>${p.site} · ${esc(p.zone||'outside zones')}</td><td class="n" style="color:${p.batt<50?CV.critical:'inherit'}">${Math.round(p.batt)}%</td><td class="n">${Math.round(p.hr)} bpm</td><td class="n">${fmtN(p.gas)} ${esc(p.gasU)}</td><td class="gpsc">${gpsFix(p).txt}<br><small>±${gpsFix(p).acc} m${p.gpsThesis?'':' · newly enabled'}</small></td><td>${p.permit?'Yes':'<b style="color:'+CV.critical+'">None</b>'}</td></tr>`).join('')}
+const PPLH='<thead><tr><th>ID</th><th>Role</th><th>Site · zone</th><th class="n">Monitor</th><th class="n">Heart rate</th><th class="n">Personal gas</th><th>GPS position</th><th>Permit</th></tr></thead>';
+function pplW(){if(!ptr)$('#ppl').innerHTML=PPLH+'<tbody>'+pplRows()+'</tbody>'}
+function feedW(){
+  if(ptr)return;
+  const r=rate.reduce((a,b)=>a+b,0)/Math.max(1,rate.length);
+  $('#frate').textContent=`${r.toFixed(1)} msg/s · ${view==='summary'||view==='3d'?'all sites':view}`;
+  const list=(fm==='all'?msgs:evts).filter(m=>view==='summary'||view==='3d'||m.site===view).slice(-45).reverse();
+  $('#feed').innerHTML=list.map(m=>{const st=m.k==='chg'?`style="color:${CV[m.st]}"`:'';return `<div class="${m.k}" data-go="${esc(m.id)}" ${st}><span class="tm">${m.t}</span> ${esc(m.id)} ${m.proto?`<span class="tm">${esc(m.proto)}</span> `:''}${esc(m.txt)}</div>`}).join('')||'<p class="note">Waiting for messages…</p>';
+}
+function backhaul(){
+  $('#tbk').innerHTML='<thead><tr><th>Site</th><th>Link</th><th class="n">Latency</th><th class="n">Loss</th><th class="n">Load</th></tr></thead><tbody>'+BK.map(b=>`<tr><td>${b.site}</td><td>${b.name}</td><td class="n">${Math.round(b.lat)} ms</td><td class="n">${b.loss}%</td><td class="n" style="color:${uc(b.load)}">${b.load}%</td></tr>`).join('')+'</tbody>';
+}
+
+// ---------- seven day history (rebuilt from Table 4.1)
+const HIST={};
+function hist7(n){
+  if(HIST[n.id])return HIST[n.id];
+  const r=rng(n.id+'h');const a=[];const N=169;const base=typeof n.base==='number'?n.base:0;
+  const set=(m,sd)=>{for(let i=0;i<N;i++)a[i]=m+(r()-.5)*2*sd};
+  switch(n.id){
+    case 'SV-GC-VIB-01':set(8.4,.22);for(let i=81;i<86;i++)a[i]=8.10+(i-81)*.096;[12.97,13.31,12.6,11.9].forEach((v,j)=>a[86+j]=v);break;
+    case 'OM-WS-CO-01':set(30.9,1.4);a[105]=30.88;[52.33,52.89,51.2].forEach((v,j)=>a[106+j]=v);break;
+    case 'OS-TF-HC-01':set(14.2,.35);a[37]=14.24;a[38]=14.8;a[39]=15.35;[22.93,21.4,20.6].forEach((v,j)=>a[40+j]=v);break;
+    case 'OS-TF-LVL-01':set(92.4,.7);[96.6,94.7,96.9,95.4].forEach((v,j)=>a[120+j]=v);break;
+    case 'OS-PS-H2S-01':set(2.1,.35);a[22]=15.26;a[23]=16.43;a[24]=6.2;break;
+    case 'OS-TF-IR-01':set(0,0);a[166]=a[167]=.9;break;
+    case 'SV-TOP-HC-02':set(12.4,.9);a[140]=14.61;break;
+    case 'OM-GEN-TMP-01':set(47,1.2);a[95]=49.73;break;
+    default:set(base,Math.abs(base)*.03);
+  }
+  a[168]=base;for(let i=0;i<N;i++)a[i]=Math.max(0,a[i]);
+  return HIST[n.id]=a;
+}
+function accCol(){const s=document.createElement('i');s.style.color='var(--acc)';document.body.append(s);const c=getComputedStyle(s).color;s.remove();return c}
+let ro=null,paintNow=null;
+function chart(n){
+  const cv=$('#tr');if(!cv)return;
+  const paint=()=>{
+    const W=cv.clientWidth,H=cv.clientHeight,dp=devicePixelRatio||1;if(!W)return;cv.width=W*dp;cv.height=H*dp;
+    const c=cv.getContext('2d');c.scale(dp,dp);c.clearRect(0,0,W,H);
+    const ink=getComputedStyle(document.body).color;const L=46,Rr=10,T=10,B=24;
+    let pts;const liveM=dtab==='live'||n.kind==='person';
+    if(liveM)pts=(buf[n.id]||[]).filter(p=>p.t>simSec-300).map(p=>({x:300-(simSec-p.t),v:p.v}));
+    else pts=hist7(n).map((v,i)=>({x:i,v}));
+    const XM=liveM?300:168;
+    if(pts.length<2){c.fillStyle=ink;c.globalAlpha=.6;c.font='12px Open Sans, sans-serif';c.fillText('Collecting live samples…',L,H/2);return}
+    let lo=Math.min(...pts.map(p=>p.v)),hi=Math.max(...pts.map(p=>p.v));
+    const thr=n.kind==='sensor'&&(n.dir==='up'||n.dir==='down');
+    if(thr){const rg=Math.max(hi-lo,Math.abs(hi)*.02);const dist=x=>x<lo?lo-x:x>hi?x-hi:0;if(!liveM){lo=Math.min(lo,n.warn,n.crit);hi=Math.max(hi,n.warn,n.crit)}else{[n.warn,n.crit].forEach(x=>{if(dist(x)<rg*1.5){lo=Math.min(lo,x);hi=Math.max(hi,x)}})}}
+    if(hi-lo<1e-6){hi+=.5;lo-=.5}const pad=(hi-lo)*.12;lo=Math.max(0,lo-pad);hi+=pad;
+    const X=x=>L+(W-L-Rr)*x/XM,Y=v=>T+(H-T-B)*(1-(v-lo)/(hi-lo));
+    c.font='11px Open Sans, sans-serif';c.fillStyle=ink;
+    for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;c.globalAlpha=.65;c.fillText(fmtN(v),4,Y(v)+4);c.strokeStyle='#8a97a3';c.globalAlpha=.22;c.beginPath();c.moveTo(L,Y(v));c.lineTo(W-Rr,Y(v));c.stroke()}
+    c.globalAlpha=.65;
+    if(liveM)['5 min ago','4 min','3 min','2 min','1 min','now'].forEach((t,i)=>{if(W<420&&i%2)return;c.fillText(t,X(i*60)-(i===5?22:i===0?0:14),H-6)});
+    else Array.from({length:8},(_,i)=>{const d=new Date(simT.getTime()-(7-i)*864e5);return i===7?d.getDate()+' '+d.toLocaleDateString('en-GB',{month:'short'}):String(d.getDate())}).forEach((t,i)=>{if(W<420&&i%2)return;c.fillText(t,X(i*24)-6,H-6)});
+    c.globalAlpha=1;
+    const tl=(v,col)=>{if(v<lo||v>hi)return;c.strokeStyle=col;c.setLineDash([5,4]);c.beginPath();c.moveTo(L,Y(v));c.lineTo(W-Rr,Y(v));c.stroke();c.setLineDash([])};
+    if(thr){tl(n.warn,CV.warning);tl(n.crit,CV.critical)}
+    c.strokeStyle=accCol();c.lineWidth=1.7;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(X(p.x),Y(p.v)):c.moveTo(X(p.x),Y(p.v)));c.stroke();
+    if(n.kind==='sensor')pts.forEach(p=>{const st=status({...n,v:p.v});if(st==='critical'||st==='alert'||(liveM&&st==='warning'&&n.baseSt==='normal')){c.fillStyle=CV[st];c.beginPath();c.arc(X(p.x),Y(p.v),2.6,0,7);c.fill()}});
+    if(liveM){const p=pts[pts.length-1];c.fillStyle=accCol();c.beginPath();c.arc(X(p.x),Y(p.v),4,0,7);c.fill()}
+  };
+  paintNow=paint;if(ro)ro.disconnect();ro=new ResizeObserver(paint);ro.observe(cv);paint();
+}
+function fields(n){
+  const st=status(n);
+  if(n.kind==='person')return{zone:(n.zone||'outside zones'),batt:Math.round(n.batt)+'%',hr:Math.round(n.hr)+' bpm',gas:fmtN(n.gas)+' '+n.gasU,gw:(n.gw||nearestGw(n.site,pos[n.id].x,pos[n.id].y))+' (BLE)',fix:gpsFix(n).txt+' ±'+gpsFix(n).acc+' m',status:st};
+  return{status:st,reading:fmt(n),rt:st==='down'?'No response':Math.round(rt[n.id])+' ms',loss:st==='down'?'100%':loss[n.id]+'%',H:n.kind==='sensor'?hazard(n).toFixed(2):'',last:n.last?hhmm(n.last):'awaiting poll',cnt:String(n.cnt??''),since:hhmm(n.since||T0)};
+}
+const dd=(label,key,val)=>`<div><dt>${label}</dt><dd data-f="${key}">${esc(val)}</dd></div>`;
+function details(){
+  const box=$('#det');if(!sel)return;paintNow=null;
+  const id=sel.startsWith('S:')?sel.slice(2):sel;const n=BY[id];
+  if(!n){const s=SUM.find(x=>x.id===id);if(!s)return;
+    $('#dsub').textContent=s.kind==='site'?SITES[id].type:'Platform and user layer';
+    if(s.kind==='site'){const st=SITES[id];box.innerHTML=`<dl><div><dt>Site</dt><dd>${esc(st.name)}</dd></div><div><dt>Sensors</dt><dd>${S.filter(x=>x.site===id).length}</dd></div><div><dt>Personnel</dt><dd>${P.filter(x=>x.site===id).length}</dd></div><div><dt>Backhaul</dt><dd>${st.backhaul}</dd></div><div><dt>Subnet</dt><dd>${st.net}.0.0/16</dd></div><div><dt>Live messages</dt><dd data-f="sitemsg">${perSite[id]}</dd></div></dl><p class="note">Open the ${id} tab to see the facility layout.</p>`}
+    else box.innerHTML=`<dl><div><dt>Component</dt><dd>${esc(s.name)}</dd></div><div><dt>Layer</dt><dd>${s.kind==='plat'?'Platform (fibre, LTE or satellite)':'User'}</dd></div><div><dt>Status</dt><dd style="color:${CV.normal}">Up</dd></div></dl><p class="note">The platform holds the historian, AI models, risk engine and alert service; users receive dashboard views, control room alerts and wearable pushes.</p>`;
+    return}
+  const f=fields(n);const site=SITES[n.site];const ip=site.net+'.'+(ALL.indexOf(n)%250+1)+'.'+(10+ALL.indexOf(n)%90);
+  $('#dsub').textContent=`${n.site} · ${n.zone||'site backbone'}`;
+  if(n.kind==='person'){
+    box.innerHTML=`<dl>${dd('Person','x',n.id+' · '+n.role)}${dd('Current zone','zone',f.zone)}${dd('Gas monitor battery','batt',f.batt)}${dd('Heart rate','hr',f.hr)}${dd('Personal gas reading','gas',f.gas)}${dd('GPS','x','On, live fix every 5 s'+(n.gpsThesis?'':' (enabled after the thesis snapshot)'))+dd('GPS position','fix',f.fix)}${dd('Work permit','x',n.permit||'None issued')}${dd('Linked via','gw',f.gw)}</dl><div class="fig"><canvas id="tr" aria-label="Live heart rate"></canvas></div><p class="note">Live heart rate from the wearable over the last five minutes. Drag this person on the map to another zone; the risk index and personnel alerts update at once.</p>`;
+    chart(n);return}
+  const num=n.kind==='sensor'&&n.dir!=='state';
+  box.innerHTML=`<dl>${dd('Node','x',n.id)}${dd('Description','x',n.name)}${dd('Status','status',f.status)}${n.kind==='sensor'?dd('Live reading','reading',f.reading):''}${n.warn!=null&&n.dir!=='event'?dd('Warning / critical','x',`${n.warn} / ${n.crit} ${n.unit}${n.dir==='down'?' (danger below)':''}`):''}${n.kind==='sensor'?dd('Poll interval','x',n.poll+' s'):''}${n.kind==='sensor'?dd('Last poll','last',f.last):''}${n.kind==='sensor'?dd('Samples this session','cnt',f.cnt):''}${dd('In this state since','since',f.since)}${dd('Protocol','x',n.proto)}${dd('IP address','x',ip)}${dd('Response time','rt',f.rt)}${dd('Packet loss','loss',f.loss)}${parent[n.id]?dd('Upstream','x',parent[n.id]):''}${n.kind==='sensor'?dd('Zone hazard H','H',f.H):''}</dl>`+
+   (num?`<div class="seg" style="margin-bottom:6px"><button data-tab="live" class="${dtab==='live'?'on':''}">Live, last 5 minutes</button><button data-tab="hist" class="${dtab==='hist'?'on':''}">Seven day history</button></div><div class="fig"><canvas id="tr" aria-label="Sensor trend"></canvas></div><p class="note" id="trn"></p>`:'<p class="note">State device: reports a condition rather than a value.</p>');
+  const dS=box.querySelector('[data-f="status"]');if(dS)dS.style.color=CV[f.status];
+  if(num){chart(n);trNote(n)}
+}
+function trNote(n){
+  const el=$('#trn');if(!el)return;
+  if(dtab==='live'){const b=(buf[n.id]||[]).filter(p=>p.t>simSec-300).map(p=>p.v);el.textContent=b.length?`Live stream · ${b.length} samples · min ${fmtN(Math.min(...b))} · max ${fmtN(Math.max(...b))} · latest ${fmtN(b[b.length-1])} ${n.unit}. Dashed lines mark warning and critical levels when in range.`:'Collecting live samples.';return}
+  const d=hist7(n);const crit=d.filter(v=>['critical','alert'].includes(status({...n,v}))).length,w=d.filter(v=>status({...n,v})==='warning').length;
+  el.textContent=`Seven days hourly · ${w} hours in warning · ${crit} hours critical or alert · peak ${Math.max(...d).toFixed(2)} ${n.unit}. The thesis week (Table 4.1 and section 4.1.2) replayed onto the last seven days.`;
+}
+function detailsTick(){
+  if(!sel||sel.startsWith('S:')){const e=$('[data-f="sitemsg"]');if(e&&sel)e.textContent=perSite[sel.slice(2)];return}
+  const n=BY[sel];if(!n)return;const f=fields(n);
+  document.querySelectorAll('#det [data-f]').forEach(e=>{const k=e.dataset.f;if(f[k]!=null)e.textContent=f[k];if(k==='status')e.style.color=CV[f.status]});
+  if(paintNow&&(dtab==='live'||n.kind==='person'))paintNow();
+  if(n.kind==='sensor'&&dtab==='live')trNote(n);
+}
+
+// ---------- tables (thesis evidence)
+function tables(){
+  const r41=[['SV-TOP-HC-02, test separator HC','FPSO-SV, Topsides Process','10 / 20 %LEL','12.44','14.61',169,0],['SV-SAF-NET-01, detector heartbeat','FPSO-SV, Safety Network','1 device stale','n/a','HC-014 stale',169,0],['SV-GC-VIB-01, compressor C-101 vibration','FPSO-SV, Gas Compression','7.1 / 11.2 mm/s','8.46','13.31',165,4],['OM-GEN-TMP-01, genset G1 coolant','OMB-AK, Powerhouse','45 / 55 °C','47.07','49.73',169,0],['OM-WS-CO-01, welding bay CO','OMB-AK, Welding Bay','25 / 50 ppm','31.65','52.89',166,3],['OS-TF-HC-01, tank farm HC','OSP-VT, Crude Tank Farm','10 / 20 %LEL','14.38','22.93',166,3],['OS-TF-LVL-01, crude tank T1 level','OSP-VT, Crude Tank Farm','90 / 95 %','92.51','96.90',166,3],['OS-PS-H2S-01, separator H2S','OSP-VT, Production Separation','10 / 15 ppm','2.28','16.43',0,2],['OS-TF-IR-01, tank farm IR camera','OSP-VT, Crude Tank Farm','plume seen','n/a','0.9 m3/h',0,3]];
+  $('#t41').innerHTML='<thead><tr><th>Sensor</th><th>Site and zone</th><th>Levels</th><th class="n">Mean</th><th class="n">Peak</th><th class="n">Hours warning</th><th class="n">Hours critical or alert</th></tr></thead><tbody>'+r41.map(r=>`<tr><td><button class="lnk" data-go="${r[0].split(',')[0]}">${esc(r[0])}</button></td><td>${esc(r[1])}</td><td>${esc(r[2])}</td><td class="n">${r[3]}</td><td class="n">${esc(r[4])}</td><td class="n" style="color:${r[5]>=165?CV.warning:'inherit'}">${r[5]}</td><td class="n" style="color:${r[6]?CV.critical:'inherit'}">${r[6]}</td></tr>`).join('')+'</tbody>';
+  const r42=[['Robust anomaly score, 24 h median baseline, score above 6','Detect sudden excursions','6,132','100%','78.6%','F1 0.88','0'],['Isolation Forest, per sensor','Benchmark anomaly detector','7,098','7.1%','40.0%','F1 0.12','78'],['Logistic regression early warning, critical within 3 h','Predict escalation','3,144 held out','0%','0%','AUC 0.37','852 at 0.5 cut off']];
+  $('#t42').innerHTML='<thead><tr><th>Technique</th><th>Purpose</th><th class="n">Readings</th><th class="n">Precision</th><th class="n">Recall</th><th class="n">F1 or AUC</th><th class="n">False flags</th></tr></thead><tbody>'+r42.map((r,i)=>`<tr>${r.map((c,j)=>`<td class="${j>1?'n':''}" style="${i===0&&j>2?'color:'+CV.normal+';font-weight:700':''}">${esc(c)}</td>`).join('')}</tr>`).join('')+'</tbody>';
+}
+
+// ---------- summary pop-ups
+function spark(id,st){
+  const b=(buf[id]||[]).slice(-60);if(b.length<2)return '<small>collecting</small>';
+  const vs=b.map(p=>p.v);let lo=Math.min(...vs),hi=Math.max(...vs);if(hi-lo<1e-9){hi+=1;lo-=1}
+  const pts=vs.map((v,i)=>`${(i/(vs.length-1)*88+1).toFixed(1)},${(20-(v-lo)/(hi-lo)*18).toFixed(1)}`).join(' ');
+  return `<svg width="90" height="22" viewBox="0 0 90 22" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${CV[st]}" stroke-width="1.5"/></svg>`;
+}
+const MT={sensors:['Sensors polled','49 field sensors streaming from three sites'],status:['Node status','Live state of every sensor and network device'],alerts:['Open alerts','Thesis alerts plus any raised by the live feed'],risk:['Compound zone risk index','Every zone, ranked live'],people:['People tracked','Personnel, wearables and exposure'],readings:['Readings received','Historian record and live telemetry stream']};
+const siteSeg=()=>`<div class="seg" style="margin-bottom:10px">${['all','FPSO-SV','OMB-AK','OSP-VT'].map(k=>`<button data-mf="${k}" class="${mf===k?'on':''}">${k==='all'?'All sites':k}</button>`).join('')}</div>`;
+const chip=(v,l,c)=>`<div class="chip"><b${c?` style="color:${c}"`:''}>${v}</b>${l}</div>`;
+const lv=s=>s.dir==='event'?'event':s.dir==='state'?'state':`${s.warn} / ${s.crit}`;
+const M={
+ sensors(){
+  const types=[['Gas detectors',['HC','H2S','CO','VOC']],['Pressure',['P']],['Level',['L']],['Temperature',['T']],['Vibration',['V']],['Network health',['NET']],['IR imaging',['IR']],['Other single sensors',['SMK','W','LD','F','OIW','ELD','FLM','FP','ESD']]];
+  const r=rate.reduce((a,b)=>a+b,0)/Math.max(1,rate.length);
+  const rows=S.filter(s=>mf==='all'||s.site===mf).map(s=>{const st=status(s);return `<tr><td><button class="lnk" data-go="${s.id}">${s.id}</button><br><small>${esc(s.name)}</small></td><td>${s.site}<br><small>${esc(s.zone)}</small></td><td class="n"><b style="color:${CV[st]}">${esc(fmt(s))}</b></td><td class="n">${lv(s)}</td><td>${s.dir==='state'?'<small>state</small>':spark(s.id,st)}</td><td class="n">${s.poll} s</td><td class="n">${s.last?Math.round((simT-s.last)/1000)+' s ago':'pending'}</td><td class="n">${s.cnt}</td><td><small>${esc(s.proto)}</small></td></tr>`}).join('');
+  return `<div class="chips">${types.map(([nm,gs])=>chip(S.filter(s=>gs.includes(s.g)).length,nm)).join('')}${chip(r.toFixed(1),'readings per second')}</div>${siteSeg()}<div class="scroll"><table class="stack"><thead><tr><th>Sensor</th><th>Site and zone</th><th class="n">Live value</th><th class="n">Warn / crit</th><th>Last 60 samples</th><th class="n">Poll</th><th class="n">Updated</th><th class="n">Samples</th><th>Link</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+ },
+ status(){
+  const ks=['normal','warning','alert','critical'];
+  const mat=Object.keys(SITES).map(k=>{const ss=S.filter(s=>s.site===k);const inf=I.filter(n=>n.site===k);return `<tr><td><b>${k}</b><br><small>${esc(SITES[k].name)}</small></td>${ks.map(x=>`<td class="n" style="color:${ss.filter(s=>status(s)===x).length&&x!=='normal'?CV[x]:'inherit'}">${ss.filter(s=>status(s)===x).length}</td>`).join('')}<td class="n">${inf.filter(n=>status(n)!=='down').length} up · ${inf.filter(n=>status(n)==='down').length} down</td><td class="n">${P.filter(p=>p.site===k).length}</td></tr>`}).join('');
+  const bad=[...S,...I,...P].filter(n=>status(n)!=='normal').sort((a,b)=>RANK[status(b)]-RANK[status(a)]);
+  const c={normal:0,warning:0,alert:0,critical:0};S.forEach(s=>c[status(s)]++);
+  return `<div class="chips">${ks.map(x=>chip(c[x],x==='normal'?'sensors up':`sensors ${x}`,x==='normal'?CV.normal:c[x]?CV[x]:null)).join('')}${chip(I.filter(n=>status(n)==='down').length,'devices down',CV.down)}${chip(I.length,'network devices')}</div>
+  <p class="note">At the 03:04 snapshot the thesis recorded 41 normal, 7 warning, 1 alert and none critical. Live counts move as the feed drifts and excursions occur.</p>
+  <h4>By site</h4><div class="scroll"><table><thead><tr><th>Site</th><th class="n">Normal</th><th class="n">Warning</th><th class="n">Alert</th><th class="n">Critical</th><th class="n">Network devices</th><th class="n">People</th></tr></thead><tbody>${mat}</tbody></table></div>
+  <h4>Everything not in a normal state (${bad.length})</h4><div class="scroll"><table class="stack"><thead><tr><th>Node</th><th>Site and zone</th><th>State</th><th class="n">Live value</th><th class="n">Since</th><th class="n">For</th></tr></thead><tbody>${bad.map(n=>{const st=status(n);const s=Math.round((simT-(n.since||T0))/1000);return `<tr><td><button class="lnk" data-go="${n.id}">${n.id}</button><br><small>${esc(n.name||n.role)}</small></td><td>${n.site}<br><small>${esc(n.zone||'backbone')}</small></td><td><b style="color:${CV[st]}">${st}</b></td><td class="n">${esc(nodeVal(n))}</td><td class="n">${hhmm(n.since||T0)}</td><td class="n">${s<60?s+' s':Math.floor(s/60)+' min'}</td></tr>`}).join('')}</tbody></table></div>`;
+ },
+ alerts(){
+  const vis=visibleAlerts(),op=vis.filter(alertActive);
+  const mat=['HIGH','MEDIUM','LOW'].map(sv=>`<tr><td><span class="sev" style="background:${SEVC[sv]}">${sv}</span></td>${Object.keys(SITES).map(k=>`<td class="n">${op.filter(a=>a.sev===sv&&a.site===k).length}</td>`).join('')}<td class="n"><b>${op.filter(a=>a.sev===sv).length}</b></td></tr>`).join('');
+  const un=op.filter(a=>!a.ack).length;
+  return `<div class="chips">${chip(op.length,'open alerts')}${chip(un,'not acknowledged',un?CV.critical:CV.normal)}${chip(vis.filter(a=>a.auto).length,'raised by live feed')}${chip(vis.length-op.length,'cleared')}</div>
+  ${un?`<div class="seg" style="margin-bottom:8px"><button data-ackall="1">Acknowledge all open alerts</button></div>`:''}
+  <p class="note">In the thesis none of the 14 snapshot alerts had been acknowledged. Alerts tagged NEW were raised by this live feed when a reading crossed into a worse state than at the snapshot.</p>
+  <h4>Open alerts by severity and site</h4><div class="scroll"><table><thead><tr><th>Severity</th>${Object.keys(SITES).map(k=>`<th class="n">${k}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${mat}</tbody></table></div>
+  <h4>All alerts</h4><div>${vis.map(alertCard).join('')}</div>`;
+ },
+ risk(){
+  const rk=risks(),mx=Math.max(300,rk[0].R);
+  return `<div class="chips">${chip(rk[0].R.toFixed(1),rk[0].zone,rcol(rk[0].R))}${chip(rk.filter(r=>r.R>=150).length,'zones at 150 or more',CV.critical)}${chip(rk.filter(r=>r.R>=75&&r.R<150).length,'zones 75 to 150',CV.warning)}${chip(rk.filter(r=>r.b).length,'zones with an unpermitted person')}</div>
+  <p class="note">R = 100 × H × (1 + 0.25n + 0.5v + b). H is the hazard proximity of the zone's worst sensor: 0 to 0.5 below warning, 0.5 to 1.0 between warning and critical, above 1.0 when critical (capped at 1.2); an active IR plume scores 1.0 and a stale detector 0.5. n counts people in the zone, v those whose gas monitor is below 50%, and b people in a restricted zone without a permit for it. At the snapshot the thesis ranked the crude tank farm first at 275 and FPSO topsides second at 186.</p>
+  <div class="scroll"><table class="stack"><thead><tr><th class="n">#</th><th>Zone</th><th>Worst sensor</th><th class="n">H</th><th class="n">n</th><th class="n">v</th><th class="n">b</th><th class="n">R</th><th></th></tr></thead><tbody>${rk.map((r,i)=>`<tr><td class="n">${i+1}</td><td><b>${esc(r.zone)}</b>${r.restricted?' <small>restricted</small>':''}<br><small>${r.site}</small></td><td>${r.worst?`<button class="lnk" data-go="${r.worst.id}">${r.worst.id}</button><br><small>${esc(fmt(r.worst))}</small>`:'<small>no sensor</small>'}</td><td class="n">${r.H.toFixed(2)}</td><td class="n">${r.n}</td><td class="n">${r.v}</td><td class="n">${r.b}</td><td class="n"><b style="color:${rcol(r.R)}">${r.R.toFixed(1)}</b></td><td><div class="mbar"><i style="width:${r.R/mx*100}%;background:${r.R>=150?CV.critical:r.R>=75?CV.warning:CV.normal}"></i></div></td></tr>`).join('')}</tbody></table></div>`;
+ },
+ people(){
+  const breach=P.filter(p=>{const z=p.zone&&SITES[p.site].zones.find(z=>z.name===p.zone);return z&&z.restricted&&p.permit!==z.name});
+  const hr=P.reduce((a,p)=>a+p.hr,0)/P.length;
+  const rows=P.filter(p=>mf==='all'||p.site===mf).map(p=>{const z=p.zone&&SITES[p.site].zones.find(z=>z.name===p.zone);const br=breach.includes(p);return `<tr><td><button class="lnk" data-go="${p.id}">${p.id}</button><br><small>${esc(p.role)}</small></td><td>${p.site}<br><small>${esc(p.zone||'outside zones')}${z&&z.restricted?' · restricted':''}</small></td><td class="n" style="color:${p.batt<50?CV.critical:'inherit'}">${Math.round(p.batt)}%</td><td class="n">${Math.round(p.hr)} bpm</td><td>${spark(p.id,'normal')}</td><td class="n">${fmtN(p.gas)} ${esc(p.gasU)}</td><td class="gpsc">${gpsFix(p).txt}<br><small>±${gpsFix(p).acc} m${p.gpsThesis?'':' · newly enabled'}</small></td><td>${p.permit?'Yes':'None'}</td><td>${br?`<b style="color:${CV.critical}">Unpermitted entry</b>`:p.batt<50?`<b style="color:${CV.warning}">Swap monitor</b>`:'<small>OK</small>'}</td></tr>`}).join('');
+  return `<div class="chips">${chip(20,'people tracked')}${chip(P.filter(p=>p.batt<50).length,'monitors below 50%',CV.warning)}${chip(P.filter(p=>p.gps).length,'with live GPS fix',CV.normal)}${chip(breach.length,'in restricted zone without permit',breach.length?CV.critical:CV.normal)}${chip(Math.round(hr),'average heart rate, bpm')}</div>
+  <p class="note">Each wearable reports heart rate, its personal gas reading and battery every five seconds over BLE to the nearest area gateway. Personal gas follows the worst gas detector in the zone the person is standing in. GPS is now on for all 20 people, each reporting a live position fix. In the thesis 7 people, including both found in restricted zones, had no GPS tracker; their entries are marked newly enabled.</p>${siteSeg()}
+  <div class="scroll"><table class="stack"><thead><tr><th>Person</th><th>Site and zone</th><th class="n">Monitor</th><th class="n">Heart rate</th><th>Last 2 min</th><th class="n">Personal gas</th><th>GPS position</th><th>Permit</th><th>Flag</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+ },
+ readings(){
+  const r=rate.reduce((a,b)=>a+b,0)/Math.max(1,rate.length);
+  const dist=[['Normal',85.7,CV.normal],['Warning',14.1,CV.warning],['Critical',0.18,CV.critical],['Alert',0.04,CV.alert]];
+  const pr=Object.entries(perProto).sort((a,b)=>b[1]-a[1]);const tot=pr.reduce((a,b)=>a+b[1],0)||1;
+  const last=msgs.slice(-20).reverse();
+  return `<div class="chips">${chip('8,281','historian records, thesis week')}${chip(msgTotal.toLocaleString('en-GB'),'live messages this session')}${chip(r.toFixed(1),'messages per second')}${Object.keys(SITES).map(k=>chip(perSite[k].toLocaleString('en-GB'),k+' messages')).join('')}${chip(Math.floor(simSec/60)+' min '+simSec%60+' s','feed running')}</div>
+  <h4>Historian, seven days hourly (section 4.1.1)</h4>
+  <div class="stbar" style="height:14px">${dist.map(d=>`<i style="width:${d[1]}%;background:${d[2]}"></i>`).join('')}</div>
+  <p class="note">${dist.map(d=>`${d[0]} ${d[1]}%`).join(' · ')}. All 1,170 warning hours came from seven standing alarms; six excursions reached critical or alert.</p>
+  <h4>Live stream by link type</h4><div class="scroll"><table><thead><tr><th>Protocol</th><th class="n">Messages</th><th class="n">Share</th><th></th></tr></thead><tbody>${pr.map(([k,v])=>`<tr><td>${esc(k)}</td><td class="n">${v.toLocaleString('en-GB')}</td><td class="n">${(v/tot*100).toFixed(1)}%</td><td><div class="mbar"><i style="width:${v/pr[0][1]*100}%;background:var(--acc)"></i></div></td></tr>`).join('')}</tbody></table></div>
+  <h4>Latest 20 messages</h4><div class="feed" style="height:auto;padding:0">${last.map(m=>`<div class="${m.k}" data-go="${esc(m.id)}" ${m.k==='chg'?`style="color:${CV[m.st]}"`:''}><span class="tm">${m.t}</span> ${esc(m.id)} ${m.proto?`<span class="tm">${esc(m.proto)}</span> `:''}${esc(m.txt)}</div>`).join('')}</div>`;
+ }
+};
+function openM(k){mkey=k;mf='all';$('#mt').innerHTML=`${esc(MT[k][0])}<small>${esc(MT[k][1])}${k==='share'?'':' · updating live'}</small>`;$('#ov').hidden=false;renderM(true);$('#mx').focus()}
+function closeM(){mkey=null;$('#ov').hidden=true}
+function renderM(force){if(!mkey||(ptr&&!force)||(mkey==='share'&&!force))return;const b=$('#mb'),y=b.scrollTop;b.innerHTML=M[mkey]();b.scrollTop=y}
+
+// ---------- view switching
+function setView(v){
+  view=v;
+  document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.v===v));
+  const is3=v==='3d';$('.mapbox').hidden=is3;$('.tools').hidden=is3;$('#t3').hidden=!is3;$('#m3d').hidden=!is3;if(is3)$('#scnd').style.display='none';
+  if(is3){$('#mtitle').textContent='3D enterprise network';$('#msub').textContent='offshore FPSO and two onshore sites in a triangulated network · live packets';enter3D()}
+  else if(v==='summary'){$('#mtitle').textContent='Summary · enterprise network';$('#msub').textContent='five layers: field, connectivity, edge, platform, user'}
+  else{const s=SITES[v];$('#mtitle').textContent=`${v} · ${s.name}`;$('#msub').textContent=`${s.type} · ${S.filter(x=>x.site===v).length} sensors · ${P.filter(x=>x.site===v).length} people`}
+  try{const hv=hashFor(v);if(location.hash.slice(1)!==hv)location.hash=hv}catch(e){}
+  draw();feedW();
+}
+function select(id){
+  const n=BY[id];
+  if(view==='3d'){sel=id;treeW();details();if(g3)g3.focus(id);return}
+  if(n&&n.site!==view)setView(n.site);
+  if(n&&n.kind==='person'&&!showPpl){showPpl=true;$('#bPpl').classList.add('on')}
+  sel=id;draw();treeW();details();
+  if(innerWidth<820)$('.mapw').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function refreshAll(){const rk=risks();kpis(rk);riskKey='';riskW(rk);alKey='';alertsW();treeW();pplW();renderM(true)}
+
+// ---------- events
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setView(b.dataset.v)});
+$('#kpis').addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)openM(b.dataset.m)});
+$('#mx').addEventListener('click',closeM);
+$('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closeM()});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&mkey)closeM()});
+document.body.addEventListener('click',e=>{
+  const mfb=e.target.closest('[data-mf]');if(mfb){mf=mfb.dataset.mf;renderM(true);return}
+  const fmb=e.target.closest('[data-fm]');if(fmb){fm=fmb.dataset.fm;document.querySelectorAll('[data-fm]').forEach(b=>b.classList.toggle('on',b===fmb));ptr=false;feedW();return}
+  const tb=e.target.closest('[data-tab]');if(tb){dtab=tb.dataset.tab;details();return}
+  const g=e.target.closest('[data-go]');if(g&&!e.target.closest('#map')){if(mkey)closeM();select(g.dataset.go);return}
+  const aa=e.target.closest('[data-ackall]');if(aa){const t=hhmm(simT).slice(0,5);openAlerts().forEach(a=>{if(!a.ack)a.ack=t});refreshAll();return}
+  const a=e.target.closest('[data-ack]');if(a){ALERTS[+a.dataset.ack].ack=hhmm(simT).slice(0,5);refreshAll();return}
+  const ev=e.target.closest('[data-evac]');if(ev){const al=ALERTS[+ev.dataset.evac];const p=BY[al.ref];const z=SITES[p.site].zones.find(z=>z.name===SITES[p.site].muster);p.zone=z.name;p.tx={x:z.x+z.w/2,y:z.y+z.h/2};emit({k:'evt',id:p.id,site:p.site,txt:`EVENT ${p.role} evacuated to ${z.name}`});if(view===p.site)draw();refreshAll();if(sel===p.id)details();return}
+  const sw=e.target.closest('[data-swap]');if(sw){const p=BY[ALERTS[+sw.dataset.swap].ref];p.batt=100;p.since=new Date(simT);emit({k:'evt',id:p.id,site:p.site,txt:`EVENT gas monitor swapped, battery 100%`});if(view===p.site)draw();refreshAll();if(sel===p.id)details();return}
+  const rr=e.target.closest('.rr');if(rr)setView(rr.dataset.site);
+});
+$('#q').addEventListener('input',treeW);
+const tog=(id,fn)=>$(id).addEventListener('click',e=>{const on=fn();e.currentTarget.classList.toggle('on',on);e.currentTarget.setAttribute('aria-pressed',on)});
+tog('#bLab',()=>{labels=!labels;draw();return labels});
+tog('#bPpl',()=>{showPpl=!showPpl;draw();return showPpl});
+tog('#bUnl',()=>{unlocked=!unlocked;draw();return unlocked});
+tog('#bExc',()=>{excOn=!excOn;if(!excOn)S.forEach(n=>{if(n.ev){n.ev=null;n.mu=n.base}});return excOn});
+tog('#bRun',()=>{live=!live;$('#runst').textContent=live?'live feed':'paused';return live});
+$('#bReset').addEventListener('click',()=>{try{localStorage.removeItem(LKEY)}catch(e){};P.forEach(p=>p.zone=p.home);loadLayout();wire();draw();refreshAll();details()});
+const sc=$('#scn');sc.innerHTML+=SCN.map((s,i)=>`<option value="${i}">${s[0]} · ${esc(s[2])}</option>`).join('');
+sc.addEventListener('change',()=>{const d=$('#scnd');if(sc.value===''){hl=[];d.style.display='none';draw();return}const s=SCN[+sc.value];hl=s[3];setView(s[1]);d.style.display='block';d.innerHTML=`<b>${s[0]} · ${esc(s[2])}.</b> ${esc(s[4])}`});
+
+const tip=$('#tip');
+function svgPt(e){const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;return pt.matrixTransform(svg.getScreenCTM().inverse())}
+function tipHTML(id){
+  if(id.startsWith('S:')){const k=id.slice(2);if(SITES[k])return `<b>${esc(SITES[k].name)}</b>${SITES[k].type} · backhaul ${SITES[k].backhaul}<br>${perSite[k]} live messages · click to open`;const s=SUM.find(x=>x.id===k);return `<b>${esc(s.name)}</b>Status up`}
+  const n=BY[id];const st=status(n);
+  if(n.kind==='person')return `<b>${n.id} · ${esc(n.role)}</b><table><tr><td>Zone</td><td>${esc(n.zone||'outside zones')}</td></tr><tr><td>Monitor</td><td>${Math.round(n.batt)}%</td></tr><tr><td>Heart rate</td><td>${Math.round(n.hr)} bpm</td></tr><tr><td>Gas</td><td>${fmtN(n.gas)} ${esc(n.gasU)}</td></tr><tr><td>GPS</td><td>${gpsFix(n).txt}</td></tr><tr><td>Permit</td><td>${n.permit?'yes':'none'}</td></tr></table>`;
+  return `<b>${esc(n.id)}</b>${esc(n.name)}<table><tr><td>Status</td><td style="color:${CV[st]}">${st}</td></tr>${n.kind==='sensor'?`<tr><td>Reading</td><td>${esc(fmt(n))}</td></tr>`:''}${n.warn!=null&&n.dir!=='event'?`<tr><td>Levels</td><td>${n.warn} / ${n.crit}</td></tr>`:''}<tr><td>Response</td><td>${st==='down'?'none':Math.round(rt[n.id])+' ms'}</td></tr><tr><td>Link</td><td>${esc(n.proto)}</td></tr></table>`;
+}
+let tipId=null;
+svg.addEventListener('pointerover',e=>{const g=e.target.closest('.node');if(!g||drag)return;tipId=g.dataset.id;tip.innerHTML=tipHTML(tipId);tip.style.display='block'});
+svg.addEventListener('pointerout',e=>{if(e.target.closest('.node')){tip.style.display='none';tipId=null}});
+svg.addEventListener('pointermove',e=>{
+  if(tip.style.display==='block'){tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px'}
+  if(!drag)return;
+  const p=svgPt(e);if(Math.hypot(p.x-drag.sx,p.y-drag.sy)>3)drag.moved=true;
+  if(!drag.ok||!drag.moved)return;
+  pos[drag.key]={x:clamp(p.x-drag.ox,10,990),y:clamp(p.y-drag.oy,10,590)};
+  drag.el.setAttribute('transform',`translate(${pos[drag.key].x.toFixed(1)},${pos[drag.key].y.toFixed(1)})`);
+  tip.style.display='none';redrawLinks();
+});
+svg.addEventListener('pointerdown',e=>{
+  const g=e.target.closest('.node');if(!g)return;
+  const id=g.dataset.id,n=BY[id],p=svgPt(e),q=pos[id];
+  drag={id,key:id,el:g,sx:p.x,sy:p.y,ox:p.x-q.x,oy:p.y-q.y,moved:false,ok:!viewer&&((n&&n.kind==='person')||unlocked)};
+  svg.setPointerCapture(e.pointerId);
+});
+svg.addEventListener('pointerup',()=>{
+  if(!drag)return;const d=drag;drag=null;
+  if(!d.moved){if(d.id.startsWith('S:')&&SITES[d.id.slice(2)]){setView(d.id.slice(2));return}select(d.id);return}
+  if(!d.ok)return;
+  const n=BY[d.id];
+  if(n&&n.kind==='person'){const z=zoneOf(n.site,pos[n.id].x,pos[n.id].y);const was=n.zone;n.zone=z?z.name:null;n.tx=null;if(was!==n.zone)emit({k:'evt',id:n.id,site:n.site,txt:`EVENT ${n.role} moved to ${n.zone||'outside zones'}`});draw();refreshAll();if(sel===n.id)details()}
+  else{saveLayout();draw()}
+});
+
+$('#apply').addEventListener('click',()=>{
+  let ok=0;const bad=[];
+  $('#paste').value.split(/\n+/).forEach(l=>{const [t,v]=l.split(',').map(x=>x&&x.trim());if(!t)return;const n=BY[t];const f=parseFloat(v);if(n&&n.kind==='sensor'&&typeof n.base==='number'&&isFinite(f)){n.v=n.base=n.mu=f;n.ev=null;delete HIST[n.id];ok++}else bad.push(t)});
+  $('#pmsg').textContent=`${ok} reading${ok===1?'':'s'} applied; the feed now drifts around them`+(bad.length?`; not recognised: ${bad.slice(0,4).join(', ')}`:'');
+  draw();refreshAll();details();
+});
+
+
+// ---------- alarm investigation and correction guide
+const PB={
+ hc:{name:'Flammable gas (HC) above alarm level',ref:'IEC 60079-29-2 gas detector maintenance · EEMUA 191 alarm management · L.I. 2258',
+  imm:['Confirm the reading with a calibrated portable four gas monitor at the detector location','Stop all hot work permits in and next to the zone and remove ignition sources','Restrict access to the zone; withdraw anyone without a valid permit and gas test','If the reading passes 20 %LEL, sound the area alarm and prepare for isolation'],
+  cause:['Leak at a flange, valve packing, instrument fitting or seal','Open drain or vent left after maintenance','Detector drift, poisoning or a fault on the 4 to 20 mA loop','Wind carrying gas from a neighbouring source'],
+  inv:['Compare with the second detector in the zone and any IR camera covering it','Check the trend: a sudden step points to a release, a slow climb to drift or a weeping joint','Walk the area with a portable monitor and a sniffer or OGI camera to locate the source','Review permits and work done on the area in the last 24 hours','Bump test the detector; recalibrate if it reads more than 5 %LEL off'],
+  fix:['Isolate and depressurise the leaking section, then remake the joint or replace the gasket or packing','Close and cap any open drain or vent','Recalibrate or replace a drifting detector head'],
+  ver:['Readings stay below 10 %LEL on fixed and portable monitors for at least 30 minutes','Gas test recorded before the area is reopened and permits reissued','Alarm closed in the log with root cause; standing alarms reviewed under EEMUA 191']},
+ h2s:{name:'Hydrogen sulphide (H2S) above alarm level',ref:'API RP 55 H2S operations · L.I. 2258',
+  imm:['Evacuate the area upwind and muster; account for everyone in the zone','No entry without self contained breathing apparatus and a standby man','Stop the process feeding the source if it can be done remotely'],
+  cause:['Leak from a sour stream at the separator, sample point or drain','Gas breakout from produced water or an open sample point','Sensor cross sensitivity or end of cell life'],
+  inv:['Check the wind sock and plot the release against the detector layout','Compare with personal monitors of anyone recently in the area','Check sample points, drains and seals on the separator for weeping','Review the trend for a spike (release) versus a steady rise (process change)'],
+  fix:['Isolate the leaking equipment and purge to a safe location or flare','Repair the leak path; replace failed seals or gaskets','Replace the electrochemical cell if it fails its bump test'],
+  ver:['H2S below 10 ppm on fixed and portable monitors before re-entry','Re-entry under permit with a gas test','Incident report raised; exposure of any person recorded']},
+ co:{name:'Carbon monoxide or fumes above alarm level',ref:'OSHA based exposure limits used in the thesis (25 and 50 ppm)',
+  imm:['Pause welding and cutting in the bay','Confirm the extraction fan is running; the interlock should start it at 25 ppm','Move the welder to fresh air if their personal monitor is also alarming; check their monitor battery'],
+  cause:['Extraction fan stopped, ducting blocked or filter loaded','Welding in a confined corner with poor air movement','Engine or genset exhaust drawn into the bay','Interlock not starting the fan'],
+  inv:['Check fan status, motor current and airflow at the hood','Test the CO to fan interlock by simulating the 25 ppm trip','Check doors and natural ventilation paths; look for nearby exhaust sources','Compare the fixed monitor with the welder personal monitor'],
+  fix:['Clear or repair ducting, change filters, restore the fan','Fit local fume extraction at the arc; open the bay','Repair the interlock and record a function test'],
+  ver:['CO below 25 ppm for 15 minutes with welding running','Interlock function test recorded','Hot work permit updated with ventilation as a control']},
+ vib:{name:'Rotating equipment vibration above alarm level',ref:'ISO 20816 (formerly ISO 10816) vibration severity · condition monitoring',
+  imm:['Check whether vibration is still rising; if it passes 11.2 mm/s or climbs quickly, reduce load','Prepare for a controlled shutdown and line up the standby unit','Keep people clear of the coupling guard and machine train'],
+  cause:['Drive end bearing wear or lubrication failure','Misalignment after maintenance or thermal growth','Imbalance, fouling or a damaged impeller','Looseness at the baseplate or foundation','Process upset such as surge on a compressor'],
+  inv:['Pull the spectrum: 1x running speed suggests imbalance, 2x misalignment, high frequency bearing defects','Check bearing temperatures and lube oil pressure, temperature and condition','Compare with discharge temperature and process conditions for surge','Check the maintenance history for recent work on the train'],
+  fix:['Replace the bearing or restore lubrication','Realign the coupling with laser alignment; balance the rotor','Tighten or regrout the baseplate','Correct the operating point or anti surge settings'],
+  ver:['Vibration back below 7.1 mm/s at normal load','Bearing temperatures stable for one shift','Condition monitoring record updated with the root cause']},
+ temp:{name:'Temperature above alarm level',ref:'Manufacturer limits · condition monitoring',
+  imm:['Reduce load on the equipment','Start or switch to the standby unit if available','Check the reading is not a failed sensor before shutting down'],
+  cause:['Low coolant or oil level','Radiator or cooler fouled; fan belt slipping','Failed thermostat or water pump','Running above rated load'],
+  inv:['Check coolant level and look for leaks at hoses and the water pump','Inspect radiator fins and fan; check belt tension','Compare temperature with load and ambient over the trend','Check a second temperature reading or use an IR thermometer'],
+  fix:['Top up coolant and repair leaks','Clean the radiator or cooler; replace belt, thermostat or pump','Rebalance load across units'],
+  ver:['Temperature below the warning level at normal load for one hour','Maintenance work order closed with findings']},
+ level:{name:'Tank level high (overfill risk)',ref:'API 2350 overfill protection for storage tanks',
+  imm:['Stop or divert the receipt into the tank now','Confirm the inlet valve line up and that the receiving tank has room','Keep people out of the bund while level is high'],
+  cause:['Receipt left open past the planned stop level','Wrong valve line up sending flow to this tank','Radar gauge error (foam, buildup or setup)','Planned ullage not updated after a transfer'],
+  inv:['Compare the radar with a manual dip or a second level device','Test the independent high level switch','Check the transfer schedule and the valve line up on the manifold','Review how long the tank has sat above warning (standing alarm)'],
+  fix:['Transfer product to a tank with spare capacity','Correct the line up; repair or recalibrate the gauge','Reset operating levels and update the transfer plan'],
+  ver:['Level below 90% and falling or stable','High level switch tested and recorded','Overfill near miss reported']},
+ ir:{name:'Gas plume seen by the IR camera',ref:'Optical gas imaging · emergency response plan',
+  imm:['Confirm the source on the camera view and with a portable monitor from upwind','Isolate the tank inlets on the affected tanks and stop transfers','Remove ignition sources; stop vehicles near the bund','Prepare foam and fire cover; evacuate anyone inside the bund'],
+  cause:['Tank roof seal, vent or hatch release','Leak at a tank nozzle, mixer or valve in the bund','Vapour from product spilled in the bund'],
+  inv:['Estimate plume size and direction from the camera','Check tank level and receipt rate for vapour displacement','Inspect roof seals, PV valves and hatches once safe','Check the bund drains are closed and no product is pooled'],
+  fix:['Repair or reseat the seal, hatch or valve','Recover spilled product and clean the bund','Reduce receipt rate to cut vapour displacement'],
+  ver:['No plume on the camera for 30 minutes','HC detectors below 10 %LEL around the bund','Incident and leak report raised']},
+ pressure:{name:'Pressure outside its alarm band',ref:'Process safety and relief system design',
+  imm:['Reduce throughput or open the bypass to bring pressure back','Confirm relief valves and blowdown are available','For firewater pressure, start the standby fire pump'],
+  cause:['Blocked outlet or closed downstream valve','Control valve failure','Upstream surge or slugging','For firewater: a leak, open hydrant or pump fault'],
+  inv:['Check control valve position against the controller output','Walk the downstream line up','Compare with flow and level in the same system'],
+  fix:['Repair or recalibrate the control valve','Correct the line up; clear the blockage','Repair the leak or restore the pump'],
+  ver:['Pressure stable inside the normal band','Relief valve not lifted, or lift recorded and inspected']},
+ permit:{name:'Person in a restricted zone without a permit',ref:'Permit to work system · L.I. 2258 HSE regulations',
+  imm:['Withdraw the person to a safe point now, upwind if gas is present','Suspend the work in the zone','Check their gas monitor reading and battery'],
+  cause:['No permit issued, or permit expired','Access control at the zone not enforced','Person unaware the zone was in alarm','No GPS tracker, so location relied on zone gateways'],
+  inv:['Check the permit register and the gas test record for the zone','Interview the person and their supervisor','Check how long the zone had been in warning before entry','Confirm what tracking and alarm notification the person had'],
+  fix:['Issue a permit with a fresh gas test before any re-entry','Allocate a GPS tracker and a fully charged monitor','Link permits to live zone alarms so entry is blocked while in alarm','Brief the crew in a toolbox talk'],
+  ver:['Person accounted for at the muster point or a safe area','Permit and gas test on record before work restarts','Unsafe act report raised']},
+ battery:{name:'Wearable gas monitor battery low',ref:'Wearable and personal gas monitor procedures',
+  imm:['Swap the monitor for a charged unit before further entry','Bump test the replacement monitor'],
+  cause:['Monitor not charged at the start of shift','Ageing battery','Long shift without a swap point'],
+  inv:['Check the charging log for this unit','Check battery health in the device history'],
+  fix:['Swap and charge the unit; retire batteries that fail to hold charge','Add a mid shift swap point for long shifts'],
+  ver:['Monitor above 50% and bump test passed','Charging log updated']},
+ heartbeat:{name:'Safety device not reporting (heartbeat lost)',ref:'IEC 62443 network hardening · impaired safety device register',
+  imm:['Treat the area as uncovered: place a portable gas detector at the location','Record the device as impaired in the bypass or impairment register','Inform the control room and the area authority'],
+  cause:['Flat battery on the wireless detector','Mesh path lost: blocked line of sight or a failed neighbour node','Gateway or backhaul fault','Device failure or tampering'],
+  inv:['Check the gateway diagnostics for the last good message and signal strength','Check neighbouring wireless devices on the same mesh','Inspect the device for power, damage and antenna condition'],
+  fix:['Replace the battery or the device','Add a repeater or move the device to restore the mesh path','Repair the gateway or backhaul'],
+  ver:['Heartbeat restored and stable for 24 hours','Bump test passed after restoration','Impairment register closed and portable detector removed']},
+ firepump:{name:'Fire pump run test due',ref:'NFPA 25 inspection, testing and maintenance of water based fire protection',
+  imm:['Schedule the weekly run test with the fire team'],
+  cause:['Test not yet planned this week'],
+  inv:['Check diesel day tank level, batteries and jockey pump','Review the last test record for issues'],
+  fix:['Run the pump for the required time and record pressures, speed and temperatures'],
+  ver:['Test record signed off and alert closed']},
+ net:{name:'Telemetry uptime below target',ref:'98% telemetry uptime target from the thesis',
+  imm:['Check which devices or links are dropping messages','Confirm the edge gateway is still buffering locally'],
+  cause:['Backhaul congestion or outage','Gateway overload or fault'],
+  inv:['Check link latency and loss on the backhaul table','Check gateway CPU and message queue'],
+  fix:['Fail over to the backup link; repair the primary'],
+  ver:['Uptime back above 98% for 24 hours']},
+ generic:{name:'Reading outside its normal band',ref:'Site alarm response procedure',
+  imm:['Confirm the reading locally','Make the area safe if the reading is real'],
+  cause:['Process change','Instrument fault'],
+  inv:['Compare with related readings and the trend'],
+  fix:['Correct the process or repair the instrument'],
+  ver:['Reading back in its normal band']}
+};
+function pbKey(a){
+  if(a.kind==='evac')return 'permit';
+  if(a.kind==='swap')return 'battery';
+  if(a.ref==='SV-WDET-HC014')return 'heartbeat';
+  if(a.ref==='OM-FP-STS-01')return 'firepump';
+  const n=BY[a.ref];if(!n)return 'generic';
+  return {HC:'hc',H2S:'h2s',CO:'co',VOC:'co',V:'vib',T:'temp',L:'level',IR:'ir',P:'pressure',NET:n.dir==='state'?'heartbeat':'net'}[n.g]||'generic';
+}
+const SECT=[['imm','Immediate actions'],['cause','Likely causes'],['inv','How to investigate'],['fix','Corrective actions'],['ver','Verify and close out']];
+const gDone={},gLog={},gNote={};let gSel=null;
+function stepKeys(a){const p=PB[pbKey(a)];return ['imm','inv','fix','ver'].flatMap(s=>p[s].map((_,i)=>s+i))}
+function gProg(a){const k=stepKeys(a),d=gDone[a.i]||new Set();return [k.filter(x=>d.has(x)).length,k.length]}
+function glog(a,txt){(gLog[a.i]||(gLog[a.i]=[])).unshift({t:hhmm(simT),txt})}
+function slope(id){const b=(buf[id]||[]).filter(p=>p.t>simSec-300);if(b.length<5)return 0;const n=b.length,mx=b.reduce((s,p)=>s+p.t,0)/n,my=b.reduce((s,p)=>s+p.v,0)/n;let num=0,den=0;b.forEach(p=>{num+=(p.t-mx)*(p.v-my);den+=(p.t-mx)**2});return den?num/den*60:0}
+function evidence(a){
+  const out=[];const n=BY[a.ref];if(!n)return out;
+  const rk=risks();
+  const zr=rk.findIndex(r=>r.site===a.site&&r.zone===(n.kind==='person'?n.zone:a.zone));
+  if(n.kind==='sensor'&&typeof n.v==='number'){
+    const st=status(n);
+    out.push(`${n.id} reads <b>${esc(fmt(n))}</b> and is <b style="color:${CV[st]}">${st}</b>, in this state since ${hhmm(n.since)}.`);
+    if(n.dir==='up'||n.dir==='down'){const span=n.crit-n.warn;const f=(n.v-n.warn)/span;out.push(f<0?`It sits ${fmtN(Math.abs(n.v-n.warn))} ${esc(n.unit)} on the safe side of the warning level.`:f<1?`It is ${Math.round(f*100)}% of the way from the warning level (${n.warn}) to the critical level (${n.crit}).`:`It is beyond the critical level of ${n.crit} ${esc(n.unit)}.`)}
+    const sl=slope(n.id),thr=Math.max(Math.abs(n.base)*.012,.02);
+    out.push(Math.abs(sl)<thr?`Five minute trend is steady, which matches a standing condition rather than a fresh release.`:sl>0?`Five minute trend is <b>rising</b> at ${fmtN(sl)} ${esc(n.unit)} per minute. Act before it reaches the next level.`:`Five minute trend is falling at ${fmtN(Math.abs(sl))} ${esc(n.unit)} per minute.`);
+    if(n.ev)out.push(`<b style="color:${CV.alert}">An excursion is developing on this device right now.</b>`);
+    if(GAS.has(n.g)){const peers=S.filter(s=>s!==n&&s.site===n.site&&s.zone===n.zone&&GAS.has(s.g));if(peers.length)out.push('Other gas detectors in the zone: '+peers.map(p=>`${p.id} ${esc(fmt(p))} (${status(p)})`).join('; ')+'. '+(peers.some(p=>status(p)!=='normal')?'A second detector confirms gas in the zone.':'No second detector confirms it, so suspect a local source near this head or detector drift; check with a portable monitor.'));const ir=S.find(s=>s.site===n.site&&s.zone===n.zone&&s.g==='IR');if(ir)out.push(`IR camera ${ir.id} shows ${ir.v>0?'<b>an active plume</b> of '+esc(fmt(ir)):'no plume'}.`)}
+    if(n.g==='L'){const o=S.filter(s=>s!==n&&s.site===n.site&&s.zone===n.zone&&s.g==='L');o.forEach(t=>out.push(`${t.id} is at ${esc(fmt(t))}, leaving about ${fmtN(t.warn-t.v)} points of room below its warning level for a transfer.`))}
+    if(n.g==='V'){const t=S.find(s=>s.site===n.site&&s.zone===n.zone&&s.g==='T');if(t)out.push(`Related temperature ${t.id} reads ${esc(fmt(t))} (${status(t)}).`)}
+  }
+  if(n.kind==='sensor'&&n.dir==='event')out.push(`${n.id} ${n.v>0?'shows <b>an active plume of '+esc(fmt(n))+'</b>':'shows no plume'}; status ${status(n)} since ${hhmm(n.since)}.`);
+  if(n.kind==='person'){
+    const z=n.zone&&SITES[n.site].zones.find(z=>z.name===n.zone);
+    out.push(`${n.id}, ${esc(n.role)}, is in <b>${esc(n.zone||'no zone')}</b>${z&&z.restricted?' (restricted)':''}. Permit: ${n.permit?esc(n.permit):'<b style="color:'+CV.critical+'">none</b>'}. GPS fix: ${gpsFix(n).txt} (±${gpsFix(n).acc} m).`);
+    out.push(`Gas monitor battery ${Math.round(n.batt)}%, personal gas ${fmtN(n.gas)} ${esc(n.gasU)}, heart rate ${Math.round(n.hr)} bpm.`);
+  }
+  if(n.kind==='wdet'){const net=BY['SV-SAF-NET-01'];out.push(`HC-014 has not reported since before ${hhmm(T0)}; safety network reports "${esc(net.v)}".`);const cov=S.filter(s=>s.site===n.site&&s.zone===n.zone&&GAS.has(s.g));out.push('Remaining coverage in the zone: '+cov.map(s=>`${s.id} ${esc(fmt(s))}`).join('; ')+'.')}
+  if(zr>=0){const r=rk[zr];out.push(`Zone risk index ${r.R.toFixed(1)}, ranked ${zr+1} of ${rk.length}, with ${r.n} ${r.n===1?'person':'people'} present${r.v?`, ${r.v} with a low monitor`:''}${r.b?`, ${r.b} without a permit`:''}.`)}
+  const hrs=n.kind==='sensor'?{'SV-TOP-HC-02':169,'SV-GC-VIB-01':165,'OM-GEN-TMP-01':169,'OM-WS-CO-01':166,'OS-TF-HC-01':166,'OS-TF-LVL-01':166}[n.id]:null;
+  if(hrs)out.push(`History: this was a <b>standing alarm</b>, in warning for ${hrs} of 169 hours last week (Table 4.1). Fix the cause rather than acknowledging again, and review it under EEMUA 191.`);
+  return out;
+}
+function correct(a){
+  const n=BY[a.ref];
+  if(a.kind==='evac'){const z=SITES[n.site].zones.find(z=>z.name===SITES[n.site].muster);n.zone=z.name;n.tx={x:z.x+z.w/2,y:z.y+z.h/2};emit({k:'evt',id:n.id,site:n.site,txt:`EVENT ${n.role} withdrawn to ${z.name}`})}
+  else if(a.kind==='swap'){n.batt=100;n.since=new Date(simT);emit({k:'evt',id:n.id,site:n.site,txt:'EVENT gas monitor swapped, battery 100%'})}
+  else if(n.kind==='wdet'){n.fixed=true;n.since=new Date(simT);const net=BY['SV-SAF-NET-01'];net.st='normal';net.v=net.base='All devices reporting';net.since=new Date(simT);emit({k:'evt',id:n.id,site:n.site,txt:'EVENT HC-014 heartbeat restored'})}
+  else if(n.dir==='state'){a.closed=true;n.v=n.base='Standby, run test completed';emit({k:'evt',id:n.id,site:n.site,txt:'EVENT fire pump run test recorded'})}
+  else if(n.dir==='event'){n.mu=0;n.ev=null;emit({k:'evt',id:n.id,site:n.site,txt:'EVENT leak source isolated, plume clearing'})}
+  else{const tgt=n.dir==='up'?+(n.warn*.55).toFixed(2):+(n.warn*1.12).toFixed(2);n.ev=null;n.base=n.mu=tgt;delete HIST[n.id];emit({k:'evt',id:n.id,site:n.site,txt:`EVENT corrective action applied, reading returning towards ${tgt} ${n.unit}`})}
+  glog(a,'Corrective action applied; watching the feed for the reading to clear');
+  if(!a.ack){a.ack=hhmm(simT).slice(0,5);glog(a,'Alert acknowledged')}
+}
+let gKey='';
+function guideList(){
+  const vis=visibleAlerts();
+  if(gSel==null||!ALERTS[gSel])gSel=(vis.find(alertActive)||vis[0]).i;
+  const key=vis.map(a=>a.i+(alertActive(a)?'o':'c')+gProg(a)[0]).join(',')+'|'+gSel;
+  if(key===gKey||ptr)return;gKey=key;
+  $('#glist').innerHTML=vis.map(a=>{const [d,t]=gProg(a);const on=alertActive(a);return `<button class="gi${a.i===gSel?' on':''}${on?'':' done'}" data-gsel="${a.i}"><span class="sev" style="background:${SEVC[a.sev]}">${a.auto?'NEW ':''}${a.sev}</span><span>${esc(a.t)}<small>${a.site} · ${on?d+' of '+t+' steps':'cleared'}</small></span></button>`}).join('');
+}
+function guideBody(){
+  const a=ALERTS[gSel];if(!a)return;const p=PB[pbKey(a)];const d=gDone[a.i]||new Set();const [dn,tot]=gProg(a);const on=alertActive(a);
+  $('#gbody').innerHTML=`<header class="gh"><div><span class="sev" style="background:${SEVC[a.sev]}">${a.sev}</span> <b>${esc(a.t)}</b><p>${a.site} · ${esc(a.zone)} · raised ${a.time} · ${on?(a.ack?'acknowledged '+a.ack:'not acknowledged'):'<b style="color:'+CV.normal+'">cleared</b>'}</p><p><b>Playbook:</b> ${esc(p.name)} · <small>${esc(p.ref)}</small></p></div>
+   <div class="gact">${on&&!a.ack?`<button data-gack="${a.i}">Acknowledge</button>`:''}${on?`<button class="pri" data-gfix="${a.i}">Apply correction</button>`:''}<button data-go="${esc(a.ref)}">Show on map</button></div></header>
+   <div class="gprog"><i style="width:${dn/tot*100}%"></i></div><p class="note">${dn} of ${tot} response steps done. Tick each one as it is completed; it is time stamped in the action log. "Apply correction" simulates the fix in the live feed so you can watch the reading, the alert and the zone risk clear.</p>
+   <div class="gev"><h4>What the live data is telling you</h4><ul id="gev"></ul></div>
+   <div class="gcols">${SECT.map(([k,label])=>`<section><h4>${label}</h4>${k==='cause'?`<ul>${p.cause.map(c=>`<li>${esc(c)}</li>`).join('')}</ul>`:p[k].map((s,i)=>`<label class="gs"><input type="checkbox" data-gstep="${a.i}|${k}${i}" ${d.has(k+i)?'checked':''}><span>${esc(s)}</span></label>`).join('')}</section>`).join('')}</div>
+   <div class="gcols2"><section><h4>Investigation notes</h4><textarea id="gnote" data-gn="${a.i}" placeholder="Findings, readings taken, people spoken to">${esc(gNote[a.i]||'')}</textarea></section><section><h4>Action log</h4><ul class="glog">${(gLog[a.i]||[]).map(l=>`<li><span>${l.t}</span> ${esc(l.txt)}</li>`).join('')||'<li class="note">No actions recorded yet.</li>'}</ul></section></div>`;
+  guideEv();
+}
+function guideEv(){const a=ALERTS[gSel];const el=$('#gev');if(a&&el)el.innerHTML=evidence(a).map(x=>`<li>${x}</li>`).join('')}
+function openGuide(i){gSel=i;gKey='';guideList();guideBody();$('#guide').scrollIntoView({behavior:'smooth',block:'start'})}
+document.body.addEventListener('click',e=>{
+  const gs=e.target.closest('[data-gsel]');if(gs){gSel=+gs.dataset.gsel;gKey='';guideList();guideBody();return}
+  const gg=e.target.closest('[data-guide]');if(gg){if(mkey)closeM();openGuide(+gg.dataset.guide);return}
+  const ga=e.target.closest('[data-gack]');if(ga){const a=ALERTS[+ga.dataset.gack];a.ack=hhmm(simT).slice(0,5);glog(a,'Alert acknowledged');refreshAll();gKey='';guideList();guideBody();return}
+  const gf=e.target.closest('[data-gfix]');if(gf){const a=ALERTS[+gf.dataset.gfix];correct(a);if(view===a.site)draw();refreshAll();gKey='';guideList();guideBody();return}
+});
+document.body.addEventListener('change',e=>{
+  const cb=e.target.closest('[data-gstep]');if(!cb)return;
+  const [i,k]=cb.dataset.gstep.split('|');const a=ALERTS[+i];const set=gDone[a.i]||(gDone[a.i]=new Set());
+  const p=PB[pbKey(a)];const txt=p[k.replace(/\d+$/,'')][+k.match(/\d+$/)[0]];
+  if(cb.checked){set.add(k);glog(a,'Done: '+txt)}else{set.delete(k);glog(a,'Reopened: '+txt)}
+  gKey='';guideList();guideBody();
+});
+document.body.addEventListener('input',e=>{const t=e.target.closest('[data-gn]');if(t)gNote[+t.dataset.gn]=t.value});
+
+
+// ---------- 3D enterprise network (three.js, loaded on first use)
+let g3=null,g3loading=null;
+function load3(){
+  if(window.THREE)return Promise.resolve();
+  if(g3loading)return g3loading;
+  g3loading=new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';s.onload=res;s.onerror=()=>{g3loading=null;rej(new Error('three.js did not load'))};document.head.append(s)});
+  return g3loading;
+}
+function make3D(host,labHost){
+  const T=THREE;
+  let ren;
+  try{ren=new T.WebGLRenderer({antialias:true});}catch(e){return null}
+  ren.setPixelRatio(Math.min(2,devicePixelRatio||1));ren.domElement.className='c3';host.prepend(ren.domElement);
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(40,1,.5,3000);
+  const bg=()=>{try{scene.background=new T.Color(getComputedStyle(host).backgroundColor)}catch(e){scene.background=new T.Color('#e9eef2')}};bg();
+  scene.add(new T.HemisphereLight(0xffffff,0x3d4a57,.9));
+  const dl=new T.DirectionalLight(0xffffff,.7);dl.position.set(60,120,80);scene.add(dl);
+  
+  const root=new T.Group();scene.add(root);
+  const SC=.06,SPOS={'FPSO-SV':[0,-100],'OMB-AK':[-58,48],'OSP-VT':[58,48]};let waves=[];
+  let spacing=1;const PY=()=>30*spacing,UY=()=>56*spacing;
+  const W=(k,x,y,h=0)=>new T.Vector3(SPOS[k][0]+(x-500)*SC,h,SPOS[k][1]+(y-300)*SC);
+  const PL={CORE:[0,6],HIST:[-23,-6],AIM:[-11,-22],RISK:[23,-6],ALSV:[11,-22]};
+  const US={DASH:[-28,-14],CTRL:[0,-14],WEAR:[28,-14]};
+  const SM={},sm=c=>SM[c]||(SM[c]=new T.MeshStandardMaterial({color:c,emissive:c,emissiveIntensity:.35,roughness:.45,metalness:.1}));
+  const STM={};Object.keys(CV).forEach(k=>STM[k]=sm(CV[k]));
+  const grey=new T.MeshStandardMaterial({color:0x6c7a86,roughness:.7});
+  let pick=[],N3={},LK={},people3={},zones3=[],siteTubes={},labels=[],ring;
+  const tube=(curve,r,col,op=1)=>{const m=new T.Mesh(new T.TubeGeometry(curve,24,r,6,false),new T.MeshStandardMaterial({color:col,emissive:col,emissiveIntensity:.25,transparent:op<1,opacity:op,roughness:.5}));root.add(m);return m};
+  const line=(a,b,col,op)=>{const g=new T.BufferGeometry().setFromPoints([a,b]);const l=new T.Line(g,new T.LineBasicMaterial({color:col,transparent:true,opacity:op}));root.add(l);return l};
+  const mesh=(geo,mat,p,id)=>{const m=new T.Mesh(geo,mat);m.position.copy(p);root.add(m);if(id){m.userData.id=id;pick.push(m)}return m};
+  function addLabel(txt,fn,cls){const el=document.createElement('div');el.className='l3'+(cls?' '+cls:'');el.textContent=txt;labHost.append(el);labels.push({el,fn})}
+  function build(){
+    while(root.children.length){const c=root.children[0];root.remove(c);c.geometry&&c.geometry.dispose()}
+    labels.forEach(l=>l.el.remove());labels=[];pick=[];N3={};LK={};people3={};zones3=[];siteTubes={};packets.length=0;
+    waves=[];
+    // land and sea: the two onshore sites sit on the coast, the FPSO far out at sea
+    const land=new T.Shape();land.moveTo(-190,-8);for(let i=0;i<=24;i++){const x=-190+i*380/24;land.lineTo(x,-(8+4*Math.sin(i*.9)+3*Math.cos(i*.37)))}land.lineTo(190,-130);land.lineTo(-190,-130);land.lineTo(-190,-8);
+    const lg=new T.ExtrudeGeometry(land,{depth:3,bevelEnabled:false});lg.rotateX(-Math.PI/2);
+    const lm=new T.Mesh(lg,new T.MeshStandardMaterial({color:0x8fa979,roughness:.95}));lm.position.y=-3.05;root.add(lm);
+    const beach=new T.Mesh(new T.BoxGeometry(380,.2,7),new T.MeshStandardMaterial({color:0xd8c79a,roughness:1}));beach.position.set(0,-.12,6);root.add(beach);
+    const sea=new T.Mesh(new T.BoxGeometry(380,.3,200),new T.MeshStandardMaterial({color:0x2f78a8,transparent:true,opacity:.55,roughness:.3,metalness:.2}));sea.position.set(0,-1.4,-94);root.add(sea);
+    for(let i=0;i<3;i++){const w=new T.Mesh(new T.RingGeometry(34,34.6,64),new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.4,side:T.DoubleSide}));w.rotation.x=-Math.PI/2;w.position.set(SPOS['FPSO-SV'][0],-1.1,SPOS['FPSO-SV'][1]);w.userData.ph=i/3;root.add(w);waves.push(w)}
+    addLabel('Gulf of Guinea · offshore',()=>new T.Vector3(0,0,-160),'layer');
+    addLabel('Onshore · Western Region',()=>new T.Vector3(0,0,100),'layer');
+    for(const k in SITES){
+      const [cx,cz]=SPOS[k];
+      if(k==='FPSO-SV'){
+        const sh=new T.Shape(),lx=x=>(x-500)*SC,lz=y=>-(y-300)*SC;
+        sh.moveTo(lx(50),lz(120));sh.lineTo(lx(820),lz(120));
+        for(let i=1;i<=20;i++){const t=i/20,x=(1-t)**2*820+2*(1-t)*t*990+t*t*820,y=(1-t)**2*120+2*(1-t)*t*300+t*t*480;sh.lineTo(lx(x),lz(y))}
+        sh.lineTo(lx(50),lz(480));sh.lineTo(lx(50),lz(120));
+        const g=new T.ExtrudeGeometry(sh,{depth:2.2,bevelEnabled:false});g.rotateX(-Math.PI/2);
+        const m=new T.Mesh(g,new T.MeshStandardMaterial({color:0x56697a,roughness:.8}));m.position.set(cx,-2.2,cz);root.add(m);
+        mesh(new T.CylinderGeometry(.25,.35,11,8),grey,W(k,855,185,5.5)).rotation.z=-.25;
+        mesh(new T.CylinderGeometry(1.4,1.4,1.2,20),grey,W(k,858,300,.6));
+      }else{
+        const r=k==='OMB-AK'?[55,92,890,410]:[45,85,910,430];
+        mesh(new T.BoxGeometry(r[2]*SC,1,r[3]*SC),new T.MeshStandardMaterial({color:0x9aa3ab,roughness:.9}),W(k,r[0]+r[2]/2,r[1]+r[3]/2,-.5));
+      }
+      if(k==='OSP-VT'){
+        const tm=new T.MeshStandardMaterial({color:0xd7dde2,roughness:.6,transparent:true,opacity:.55});
+        [[150,235],[300,235]].forEach(([x,y])=>mesh(new T.CylinderGeometry(62*SC,62*SC,4.5,32),tm,W(k,x,y,2.4)));
+        [[730,212],[730,244]].forEach(([x,y])=>{const b=mesh(new T.CylinderGeometry(.75,.75,6.4,16),tm,W(k,x,y,1));b.rotation.z=Math.PI/2});
+        mesh(new T.CylinderGeometry(.25,.35,10,8),grey,W(k,875,170,5));
+      }
+      if(k==='OMB-AK')mesh(new T.BoxGeometry(.4,8,.4),grey,W(k,470,395,4));
+      for(const z of SITES[k].zones){
+        const zm=new T.MeshStandardMaterial({color:0x8fbf9a,transparent:true,opacity:.55,roughness:.8});
+        const m=mesh(new T.BoxGeometry(z.w*SC-.35,.3,z.h*SC-.35),zm,W(k,z.x+z.w/2,z.y+z.h/2,.16),'Z:'+k+'|'+z.name);
+        zones3.push({k,z,m});
+        if(z.restricted){const e=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(z.w*SC-.2,.45,z.h*SC-.2)),new T.LineBasicMaterial({color:0xc8102e}));e.position.copy(m.position);root.add(e)}
+      }
+      [...S,...I].filter(n=>n.site===k).forEach(n=>{
+        const p=pos[n.id];let m,h;
+        if(n.kind==='gw'){m=mesh(new T.CylinderGeometry(1.1,1.1,3.4,6),STM.normal,W(k,p.x,p.y,1.7),n.id);h=3.6}
+        else if(n.kind==='edge'){m=mesh(new T.BoxGeometry(1.8,5,1.8),STM.normal,W(k,p.x,p.y,2.5),n.id);h=5.2}
+        else if(n.kind==='rtr'){m=mesh(new T.BoxGeometry(1.5,3,1.5),STM.normal,W(k,p.x,p.y,1.5),n.id);mesh(new T.CylinderGeometry(.08,.08,4.5,6),grey,W(k,p.x,p.y,5.2));h=7.4}
+        else{mesh(new T.CylinderGeometry(.07,.07,1.5,6),grey,W(k,p.x,p.y,.75));m=mesh(new T.BoxGeometry(1.05,1.05,1.05),STM[status(n)],W(k,p.x,p.y,2),n.id);h=2.6}
+        N3[n.id]={m,top:W(k,p.x,p.y,h)};
+      });
+      P.filter(p=>p.site===k).forEach(p=>{const q=pos[p.id];const m=mesh(new T.SphereGeometry(.7,16,12),sm(0x2f7fd0),W(k,q.x,q.y,1.1),p.id);people3[p.id]={m,k}});
+      [...S,...I].filter(n=>n.site===k&&parent[n.id]).forEach(n=>{
+        const a=N3[n.id].top,b=N3[parent[n.id]].top,c=new T.LineCurve3(a,b);
+        if(n.kind==='gw'||n.kind==='edge'){tube(c,.16,0x2e9a44)}else LK[n.id]={line:line(a,b,CV[status(n)],.55)};
+        LK[n.id+'>']=c;
+      });
+      addLabel(k+(k==='FPSO-SV'?' · offshore':' · onshore'),()=>W(k,500,92,7),'big');
+    }
+    const pp=(id)=>new T.Vector3(PL[id][0],PY(),PL[id][1]),up=(id)=>new T.Vector3(US[id][0],UY(),US[id][1]);
+    const disc=mesh(new T.CylinderGeometry(32,32,.4,64),new T.MeshStandardMaterial({color:0x0a6fa8,transparent:true,opacity:.14}),new T.Vector3(0,PY()-1.6,-8));disc.renderOrder=-1;
+    mesh(new T.CylinderGeometry(38,38,.4,64),new T.MeshStandardMaterial({color:0x7a4fc4,transparent:true,opacity:.1}),new T.Vector3(0,UY()-1.6,-14));
+    const pm={CORE:[new T.BoxGeometry(3.4,3.4,3.4),0x0a6fa8],HIST:[new T.CylinderGeometry(2,2,4.5,24),0x3d7fb0],AIM:[new T.OctahedronGeometry(2.6),0x7a4fc4],RISK:[new T.ConeGeometry(2.4,4,4),0xe0531f],ALSV:[new T.IcosahedronGeometry(2.1),0xc8102e]};
+    for(const id in PL){N3['S:'+id]={m:mesh(pm[id][0],sm(pm[id][1]),pp(id),'S:'+id),top:pp(id)};addLabel(SUM.find(s=>s.id===id).name,()=>pp(id).add(new T.Vector3(0,3.6,0)),'pn')}
+    const um={DASH:[new T.BoxGeometry(5,3.2,.3),0x24323f],CTRL:[new T.BoxGeometry(6,3.6,.3),0x24323f],WEAR:[new T.TorusGeometry(1.8,.55,12,32),0x2f7fd0]};
+    for(const id in US){N3['S:'+id]={m:mesh(um[id][0],sm(um[id][1]),up(id),'S:'+id),top:up(id)};addLabel(SUM.find(s=>s.id===id).name,()=>up(id).add(new T.Vector3(0,3.4,0)),'pn')}
+    for(const k in SITES){
+      const rt=I.find(n=>n.kind==='rtr'&&n.site===k);const a=N3[rt.id].top,b=pp('CORE');
+      const c=new T.QuadraticBezierCurve3(a,new T.Vector3(a.x*.7,PY()*.8,(a.z+b.z)/2),b);
+      siteTubes[k]=tube(c,.3,0x2e9a44,.9);LK[rt.id+'>']=c;
+    }
+    // site triangle: offshore to onshore and onshore to onshore links
+    const TRI=[['FPSO-SV','OMB-AK','Offshore LTE and radio link','#4fb0e6'],['FPSO-SV','OSP-VT','Microwave backup link','#4fb0e6'],['OMB-AK','OSP-VT','Onshore fibre ring','#2e9a44']];
+    TRI.forEach(([a,b,lab,col])=>{
+      const ra=N3[I.find(n=>n.kind==='rtr'&&n.site===a).id].top,rb=N3[I.find(n=>n.kind==='rtr'&&n.site===b).id].top;
+      const mid=ra.clone().add(rb).multiplyScalar(.5);mid.y+=a==='FPSO-SV'?14:7;
+      const c=new T.QuadraticBezierCurve3(ra,mid,rb);tube(c,.22,col,.85);LK['T:'+a+'>'+b]=c;
+      addLabel(lab,()=>c.getPoint(.5).add(new T.Vector3(0,1.6,0)),'lk');
+    });
+    const fp=W('FPSO-SV',500,480,0),coast=new T.Vector3(0,.1,4);
+    const ruler=new T.Line(new T.BufferGeometry().setFromPoints([fp.clone().setY(.2),coast]),new T.LineDashedMaterial({color:0xffffff,dashSize:2,gapSize:1.5,transparent:true,opacity:.8}));ruler.computeLineDistances();root.add(ruler);
+    addLabel('Several km offshore · distance not to scale',()=>fp.clone().lerp(coast,.55).setY(1.5),'lk');
+    [['CORE','HIST'],['CORE','AIM'],['CORE','RISK'],['HIST','AIM'],['AIM','ALSV'],['RISK','ALSV']].forEach(([a,b])=>{const c=new T.LineCurve3(pp(a),pp(b));tube(c,.18,0x0a6fa8,.8);LK['S:'+a+'>S:'+b]=c});
+    ['DASH','CTRL','WEAR'].forEach(u=>{const a=pp('ALSV'),b=up(u);const c=new T.QuadraticBezierCurve3(a,new T.Vector3((a.x+b.x)/2,(a.y+b.y)/2+4,(a.z+b.z)/2+6),b);tube(c,.18,0x7a4fc4,.8);LK['S:ALSV>S:'+u]=c});
+    addLabel('Platform layer · historian, AI, risk engine, alerts',()=>new T.Vector3(0,PY()+2,-44),'layer');
+    addLabel('User layer · dashboard, control rooms, wearables',()=>new T.Vector3(0,UY()+2,-56),'layer');
+    ring=new T.Mesh(new T.TorusGeometry(1.9,.16,8,40),new T.MeshBasicMaterial({color:0x0a6fa8}));ring.rotation.x=Math.PI/2;ring.visible=false;root.add(ring);
+    update();
+  }
+  // packets
+  const MAXP=1200,packets=[];
+  const pg=new T.BufferGeometry(),pa=new Float32Array(MAXP*3),pc=new Float32Array(MAXP*3);
+  pg.setAttribute('position',new T.BufferAttribute(pa,3).setUsage(T.DynamicDrawUsage));pg.setAttribute('color',new T.BufferAttribute(pc,3).setUsage(T.DynamicDrawUsage));
+  const pts=new T.Points(pg,new T.PointsMaterial({size:1.25,vertexColors:true,transparent:true,opacity:.95,depthWrite:false}));pts.frustumCulled=false;scene.add(pts);
+  let showP=true;
+  function spawn(chain,col,dur){if(!showP||packets.length>=MAXP)return;const c=new T.Color(col);packets.push({chain,i:0,t:0,dur,c})}
+  function seg(key){return typeof key==='function'?key:LK[key]}
+  // camera
+  const o={th:1.3,ph:.98,r:255,tg:new T.Vector3(0,12,-22)};let goal=null,auto=true,last=performance.now();
+  const home=()=>({th:1.3,ph:.98,r:255,tg:new T.Vector3(0,12,-22)});
+  function applyCam(){const s=Math.sin(o.ph);cam.position.set(o.tg.x+o.r*s*Math.sin(o.th),o.tg.y+o.r*Math.cos(o.ph),o.tg.z+o.r*s*Math.cos(o.th));cam.lookAt(o.tg)}
+  function focus(k){
+    if(k==='all')goal=home();
+    else if(SITES[k])goal={th:o.th,ph:.95,r:78,tg:new T.Vector3(SPOS[k][0],2,SPOS[k][1])};
+    else if(N3[k]||people3[k]){const m=(N3[k]||people3[k]).m;goal={th:o.th,ph:.9,r:42,tg:m.position.clone()}}
+  }
+  // interaction
+  const cv=ren.domElement,ptrs=new Map();let dragM=null,pinch=null;const ray=new T.Raycaster(),mv=new T.Vector2();
+  function hit(e){const r=cv.getBoundingClientRect();mv.x=(e.clientX-r.left)/r.width*2-1;mv.y=-(e.clientY-r.top)/r.height*2+1;ray.setFromCamera(mv,cam);const h=ray.intersectObjects(pick,false);return h.length?h[0].object.userData.id:null}
+  cv.addEventListener('contextmenu',e=>e.preventDefault());
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});dragM={x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,pan:e.button===2||e.shiftKey};if(ptrs.size===2){const [a,b]=[...ptrs.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),r:o.r}}});
+  cv.addEventListener('pointermove',e=>{
+    if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(pinch&&ptrs.size===2){const [a,b]=[...ptrs.values()];o.r=clamp(pinch.r*pinch.d/Math.max(20,Math.hypot(a.x-b.x,a.y-b.y)),25,520);goal=null;return}
+    if(dragM&&ptrs.size){const dx=e.clientX-dragM.x,dy=e.clientY-dragM.y;dragM.x=e.clientX;dragM.y=e.clientY;
+      if(Math.hypot(e.clientX-dragM.sx,e.clientY-dragM.sy)>4){setAuto(false);goal=null;tip.style.display='none'}
+      if(dragM.pan){const f=o.r*.0016;const rx=Math.cos(o.th),rz=-Math.sin(o.th);o.tg.x-=(dx*rx)*f;o.tg.z-=(dx*rz)*f;o.tg.x-=dy*Math.sin(o.th)*f;o.tg.z-=dy*Math.cos(o.th)*f}
+      else{o.th-=dx*.006;o.ph=clamp(o.ph-dy*.006,.12,1.52)}
+      return}
+    const id=hit(e);cv.style.cursor=id?'pointer':'grab';
+    if(id){tip.innerHTML=id.startsWith('Z:')?zoneTip(id):tipHTML(id);tip.style.display='block';tip.style.left=Math.min(e.clientX+14,innerWidth-270)+'px';tip.style.top=(e.clientY+14)+'px'}else tip.style.display='none';
+  });
+  const end=e=>{ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;if(dragM&&Math.hypot(e.clientX-dragM.sx,e.clientY-dragM.sy)<5&&e.type==='pointerup'){const id=hit(e);if(id)clickId(id)}if(!ptrs.size)dragM=null};
+  cv.addEventListener('pointerup',end);cv.addEventListener('pointercancel',end);cv.addEventListener('pointerleave',()=>{if(!dragM)tip.style.display='none'});
+  cv.addEventListener('wheel',e=>{e.preventDefault();o.r=clamp(o.r*(1+e.deltaY*.0012),25,520);goal=null},{passive:false});
+  function zoneTip(id){const [k,zn]=id.slice(2).split('|');const r=risks().find(r=>r.site===k&&r.zone===zn);return `<b>${esc(zn)}</b>${k}${r.restricted?' · restricted':''}<table><tr><td>Risk R</td><td>${r.R.toFixed(1)}</td></tr><tr><td>Hazard H</td><td>${r.H.toFixed(2)}</td></tr><tr><td>People</td><td>${r.n}${r.v?', '+r.v+' low monitor':''}${r.b?', '+r.b+' no permit':''}</td></tr><tr><td>Worst</td><td>${r.worst?esc(r.worst.id+' '+fmt(r.worst)):'none'}</td></tr></table>`}
+  function clickId(id){
+    if(id.startsWith('Z:')){const k=id.slice(2).split('|')[0];focus(k);return}
+    sel=id;treeW();details();focus(id);
+  }
+  function setAuto(v){auto=v;const b=$('#b3r');if(b){b.classList.toggle('on',v);b.setAttribute('aria-pressed',v)}}
+  // live update, called every tick
+  function update(){
+    bg();
+    [...S,...I].forEach(n=>{const x=N3[n.id];if(!x)return;const st=status(n);x.m.material=STM[st];if(LK[n.id]&&LK[n.id].line)LK[n.id].line.material.color.set(CV[st]);if(st==='critical'||st==='alert')x.m.scale.setScalar(1.25);else x.m.scale.setScalar(1)});
+    const rk=risks();
+    zones3.forEach(({k,z,m})=>{const r=rk.find(r=>r.site===k&&r.zone===z.name);m.material.color.set(r.R>=150?CV.critical:r.R>=75?CV.warning:'#8fbf9a');m.material.opacity=r.R>=75?.7:.5});
+    for(const k in siteTubes){const st=worstSite(k);siteTubes[k].material.color.set(st==='normal'?CV.normal:CV[st]);siteTubes[k].material.emissive.set(st==='normal'?CV.normal:CV[st])}
+    P.forEach(p=>{const x=people3[p.id];if(x)x.m.material=sm(p.batt<50?0xe7a800:0x2f7fd0)});
+  }
+  function onTick(){
+    update();
+    S.forEach(n=>{
+      if(!n.last||simT-n.last>=1000||!N3[n.id])return;const st=status(n);const col=CV[st];const gw=parent[n.id],ed=parent[gw],rt=parent[ed];
+      const chain=[n.id+'>'];if(R0()<.35||st!=='normal')chain.push(gw+'>',ed+'>',rt+'>');
+      spawn(chain,col,.7);
+    });
+    P.forEach(p=>{if((simSec+p.idx)%5!==0||!people3[p.id])return;const k=p.site;const g=nearestGw(k,pos[p.id].x,pos[p.id].y);const m=people3[p.id].m;const gt=N3[g].top;spawn([t=>m.position.clone().lerp(gt,t)],p.batt<50?CV.warning:'#4fb0e6',.9)});
+    [['FPSO-SV','OMB-AK'],['FPSO-SV','OSP-VT'],['OMB-AK','OSP-VT']].forEach(([a,b])=>{const c=LK['T:'+a+'>'+b];if(!c||R0()>.45)return;const st=RANK[worstSite(a)]>=RANK[worstSite(b)]?worstSite(a):worstSite(b);if(R0()<.5)spawn([t=>c.getPoint(t)],st==='normal'?'#4fb0e6':CV[st],2.2);else spawn([t=>c.getPoint(1-t)],'#4fb0e6',2.2)});
+    if(R0()<.6)spawn(['S:CORE>S:HIST','S:HIST>S:AIM','S:AIM>S:ALSV'],'#4fb0e6',.9);
+    if(R0()<.4)spawn(['S:CORE>S:RISK','S:RISK>S:ALSV'],'#e0531f',.9);
+    const hi=openAlerts().filter(a=>!a.ack);if(hi.length)['DASH','CTRL','WEAR'].forEach(u=>{if(R0()<.5)spawn(['S:ALSV>S:'+u],hi.some(a=>a.sev==='HIGH')?CV.critical:CV.warning,1.1)});
+  }
+  // render loop
+  const v3=new T.Vector3();let raf=0;
+  function frame(now){
+    raf=requestAnimationFrame(frame);
+    if(!host.offsetParent)return;
+    const dt=Math.min(.05,(now-last)/1000);last=now;
+    if(auto&&!dragM)o.th+=dt*.035;
+    if(goal){o.th+=(goal.th-o.th)*.08;o.ph+=(goal.ph-o.ph)*.08;o.r+=(goal.r-o.r)*.08;o.tg.lerp(goal.tg,.08);if(Math.abs(goal.r-o.r)<.3&&o.tg.distanceTo(goal.tg)<.1)goal=null}
+    applyCam();
+    waves.forEach(w=>{const f=((now/4000)+w.userData.ph)%1;w.scale.setScalar(.6+f*.9);w.material.opacity=.45*(1-f)});
+    for(const id in people3){const x=people3[id];const q=pos[id];x.m.position.lerp(W(x.k,q.x,q.y,1.1),.06)}
+    let w=0;
+    for(let i=packets.length-1;i>=0;i--){const p=packets[i];p.t+=dt/p.dur;
+      while(p.t>=1&&p.i<p.chain.length){p.t-=1;p.i++}
+      if(p.i>=p.chain.length){packets.splice(i,1);continue}
+      const s=seg(p.chain[p.i]);if(!s){packets.splice(i,1);continue}
+      const q=typeof s==='function'?s(p.t):s.getPoint(p.t);
+      pa[w*3]=q.x;pa[w*3+1]=q.y+.15;pa[w*3+2]=q.z;pc[w*3]=p.c.r;pc[w*3+1]=p.c.g;pc[w*3+2]=p.c.b;w++}
+    pg.setDrawRange(0,w);pg.attributes.position.needsUpdate=true;pg.attributes.color.needsUpdate=true;
+    const sx=sel&&(N3[sel]||people3[sel]);
+    if(sx){ring.visible=true;ring.position.copy(sx.m.position);ring.position.y+=sel.startsWith('S:')?-2.6:-.6;ring.rotation.z+=dt*1.5;const s=1+.15*Math.sin(now/250);ring.scale.setScalar(sel.startsWith('S:')?1.8*s:s)}else ring.visible=false;
+    ren.render(scene,cam);
+    const W2=cv.clientWidth,H2=cv.clientHeight;
+    labels.forEach(l=>{if(l.el.classList.contains('pn')&&o.r>170){l.el.style.display='none';return}v3.copy(l.fn());v3.project(cam);if(v3.z>1||v3.x<-1.1||v3.x>1.1||v3.y<-1.1||v3.y>1.1){l.el.style.display='none';return}l.el.style.display='block';l.el.style.transform=`translate(${(v3.x+1)/2*W2}px,${(1-v3.y)/2*H2}px) translate(-50%,-100%)`});
+  }
+  const rs=new ResizeObserver(()=>{const w=host.clientWidth,h=host.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()});rs.observe(host);
+  build();applyCam();raf=requestAnimationFrame(frame);
+  return{onTick,focus,rebuild:build,setAuto,auto:()=>auto,packets:v=>{showP=v;if(!v)packets.length=0},spacing:v=>{spacing=v;build()},reset:()=>{goal=home()},
+    stats:()=>({packets:packets.length,meshes:pick.length})};
+}
+async function enter3D(){
+  const host=$('#m3d'),msg=$('#m3msg');
+  if(g3)return;
+  msg.textContent='Loading the 3D engine…';msg.hidden=false;
+  try{await load3();g3=make3D(host,$('#lab3'));msg.hidden=!!g3;if(!g3)msg.textContent='Your browser could not start WebGL, so the 3D model cannot be shown here.'}
+  catch(e){msg.textContent='The 3D engine could not be loaded. Check the connection and open the 3D tab again.'}
+}
+document.body.addEventListener('click',e=>{
+  const f=e.target.closest('[data-f3]');if(f&&g3){g3.focus(f.dataset.f3);return}
+  if(e.target.closest('#b3r')&&g3){g3.setAuto(!g3.auto());return}
+  const bp=e.target.closest('#b3p');if(bp&&g3){const on=!bp.classList.contains('on');bp.classList.toggle('on',on);bp.setAttribute('aria-pressed',on);g3.packets(on);return}
+  if(e.target.closest('#b3x')&&g3){g3.reset();return}
+});
+$('#s3').addEventListener('change',e=>{if(g3)g3.spacing(+e.target.value)});
+
+// ---------- viewer mode and remote session bar
+function applyViewer(){
+  document.body.classList.toggle('viewer',viewer);
+  $('#rbar').hidden=!viewer;$('#bShare').hidden=viewer;
+  if(viewer){unlocked=false;excOn=true;live=true;$('#rsid').textContent=SID;$('#rstart').textContent=hhmm(new Date()).slice(0,5);document.title='Smart Safety Network Monitor · remote viewer';
+    document.querySelectorAll('#gbody textarea').forEach(t=>t.readOnly=true)}
+}
+let rLat=46;
+function rbarTick(){if(!viewer)return;rLat=Math.max(18,rLat+.3*(46-rLat)+gauss()*3);$('#rlat').textContent=Math.round(rLat)+' ms';$('#rdur').textContent=(()=>{const s=simSec-60;return s<60?s+' s':Math.floor(s/60)+' min'})()}
+M.share=()=>`<p>Anyone you share the dashboard with can open this link in a web browser. It opens a <b>view only remote session</b>: the live feed, maps, 3D network, pop-ups and response guides all work, but nothing can be acknowledged, moved, corrected or paused.</p>
+  <div class="shl"><code id="shurl">${esc(VIEW_URL)}</code><button id="shcopy">Copy link</button></div><p class="note" id="shmsg"></p>
+  <h4>Before you send it</h4><ol class="shs"><li>This page is a single self contained file. Once it is on a public web host, anyone can open it in a browser with no sign in.</li><li>Send the link above. It ends in <b>#viewer</b>, which switches the dashboard into the read only remote view.</li><li>Viewers land on the Summary tab and can move between the site maps and the 3D network; each tab keeps them in viewer mode.</li></ol>
+  <p class="note">View only here means the controls are hidden. It is a presentation mode, not a security control: someone who removes #viewer from the address sees the full controls, though any changes they make stay in their own browser and never reach yours.</p>`;
+MT.share=['Viewer link','Share the dashboard as a read only remote session'];
+$('#bShare').addEventListener('click',()=>openM('share'));
+document.body.addEventListener('click',e=>{if(e.target.id!=='shcopy')return;const done=t=>{$('#shmsg').textContent=t};try{navigator.clipboard.writeText(VIEW_URL).then(()=>done('Link copied.'),()=>done('Copy was blocked here; select the link above and copy it manually.'))}catch(err){done('Copy was blocked here; select the link above and copy it manually.')}});
+
+// ---------- live loop, one second per tick
+function tick(){
+  if(!live)return;
+  step(new Date());
+  $('#clk').nextSibling&&($('#cdate').textContent=DFMT(simT));
+  $('#clk').textContent=hhmm(simT);
+  const rk=risks();
+  updMap(rk);kpis(rk);riskW(rk);alertsW();treeVals();pplW();feedW();backhaul();detailsTick();renderM();
+  const gk=gKey;guideList();if(gk!==gKey&&!ptr&&document.activeElement?.id!=='gnote')guideBody();else guideEv();
+  if(tipId&&tip.style.display==='block'&&view!=='3d')tip.innerHTML=tipHTML(tipId);
+  if(g3&&view==='3d')g3.onTick();
+  rbarTick();
+}
+// warm the buffers with a minute of history so charts start populated
+for(let i=0;i<60;i++)step();
+$('#clk').textContent=hhmm(simT);$('#cdate').textContent=DFMT(simT);
+tables();backhaul();refreshAll();guideList();guideBody();
+applyViewer();
+setView(parseHash(location.hash.slice(1)));
+addEventListener('hashchange',()=>{const was=viewer;const v=parseHash(location.hash.slice(1));if(viewer!==was)applyViewer();if(v!==view)setView(v)});
+setInterval(tick,1000);
+}
+
+</script>
+</body>
+</html>
